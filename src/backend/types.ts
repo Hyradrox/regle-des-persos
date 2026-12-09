@@ -5,7 +5,7 @@
  *   que Supabase n'est pas configuré et par les tests de bout en bout.
  * Les règles (personnage unique, duels) sont appliquées par la base en ligne, et reproduites en démo.
  */
-import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, LibraryStatus, Me, MediaRef, Member, RankingEntry, RankingKey, TopSize } from '../types';
+import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, LibraryStatus, Me, MediaRef, Member, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 
 export interface LibraryInput extends MediaRef {
   status: LibraryStatus;
@@ -39,6 +39,10 @@ export interface Backend {
   releaseCharacter(characterId: number): Promise<void>;
   /** Change la place d'un de ses personnages (échange si la place est prise) ; null : réserve. */
   moveCharacter(characterId: number, rank: number | null): Promise<void>;
+
+  // Top 10 personnages de tous les temps (tournoi), parmi ses propres personnages
+  topCharactersOf(userId: string): Promise<TopCharacter[]>;
+  setTopCharacters(characterIds: number[]): Promise<void>;
 
   // Listes Top 10
   rankingsOf(userId: string): Promise<Partial<Record<RankingKey, RankingEntry[]>>>;

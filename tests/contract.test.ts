@@ -22,6 +22,7 @@ interface Api {
   report(duel: string, winner: Who): Promise<unknown>;
   confirm(duel: string, agree: boolean): Promise<unknown>;
   ranking(key: string, ids: [number, 'ANIME' | 'MANGA'][]): Promise<unknown>;
+  topChars(ids: number[]): Promise<unknown>;
 }
 
 interface Engine {
@@ -29,6 +30,7 @@ interface Engine {
   /** Propriétaire, place et origine d'un personnage (null : libre). */
   claimOf(character: number): Promise<{ owner: Who; rank: number | null; via: string } | null>;
   duelStatus(id: string): Promise<{ status: string; game: string | null }>;
+  topCharsOf(who: Who): Promise<number[]>;
   close(): Promise<void>;
 }
 
@@ -60,7 +62,12 @@ async function sqlEngine(): Promise<Engine> {
         report: (d, w) => db.rpc(u, 'report_duel', [d, ids[w]]),
         confirm: (d, ok) => db.rpc(u, 'confirm_duel', [d, ok]),
         ranking: (key, list) => db.rpc(u, 'set_ranking', [key, JSON.stringify(media(list))]),
+        topChars: (ids) => db.rpc(u, 'set_top_characters', [ids]),
       };
+    },
+    async topCharsOf(who) {
+      const { rows } = await db.as(ids.B, (tx) => tx.query<{ character_id: number }>('select character_id from public.top_characters where user_id = $1 order by rank', [ids[who]]));
+      return rows.map((r) => r.character_id);
     },
     async claimOf(ch) {
       const { rows } = await db.as(ids.A, (tx) => tx.query<{ owner_id: string; rank: number | null; acquired_via: string }>('select owner_id, rank, acquired_via from public.claims where character_id = $1', [ch]));
@@ -96,7 +103,11 @@ function demoEngine(): Engine {
         report: (d, w) => act(who, () => backend.reportDuel(d, people[w].id)),
         confirm: (d, ok) => act(who, () => backend.confirmDuel(d, ok)),
         ranking: (key, list) => act(who, () => backend.setRanking(key as never, media(list))),
+        topChars: (ids) => act(who, () => backend.setTopCharacters(ids)),
       };
+    },
+    async topCharsOf(who) {
+      return (await backend.topCharactersOf(people[who].id)).map((t) => t.characterId);
     },
     async claimOf(ch) {
       const [c] = await backend.claimsForCharacters([ch]);
@@ -196,6 +207,19 @@ for (const [name, make] of [
       await A.respond(d2, false);
       expect((await e.duelStatus(d2)).status).toBe('refuse');
       await B.release(1006);
+    });
+
+    it('Top 10 personnages : seulement les siens, sans doublon, 10 au plus', async () => {
+      const A = e.as('A');
+      // A possède 1003 et 1005 (gagné en duel) ; 1006 n'est à personne.
+      await A.topChars([1005, 1003]);
+      expect(await e.topCharsOf('A')).toEqual([1005, 1003]);
+      await expect(A.topChars([1003, 1006])).rejects.toThrow('pas_proprietaire');
+      await expect(A.topChars([1003, 1003])).rejects.toThrow('doublon');
+      await expect(A.topChars(Array.from({ length: 11 }, (_, i) => 2000 + i))).rejects.toThrow('trop_d_elements');
+      expect(await e.topCharsOf('A')).toEqual([1005, 1003]); // inchangé après les refus
+      await A.topChars([1003]);
+      expect(await e.topCharsOf('A')).toEqual([1003]);
     });
 
     it('listes Top 10', async () => {

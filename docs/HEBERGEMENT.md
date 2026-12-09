@@ -65,6 +65,10 @@ Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** dem
 
 ---
 
+## Après une mise à jour de l'application
+
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
+
 ## Au quotidien
 
 - **Mot de passe oublié** : les e-mails de réinitialisation ne partent pas (l'envoi gratuit de Supabase est réservé à l'équipe du projet). L'administrateur change le mot de passe dans **SQL Editor** :

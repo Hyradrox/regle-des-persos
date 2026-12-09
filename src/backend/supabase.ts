@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { GameError, ERROR_MESSAGES, memberColor } from '../domain/rules';
-import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, RankingEntry, RankingKey, TopSize } from '../types';
+import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { Backend, LibraryInput } from './types';
 import { emitChange } from './events';
 
@@ -82,9 +82,11 @@ export function groupRankings(rows: Row[]): Partial<Record<RankingKey, RankingEn
 }
 
 /** Erreur de la base → GameError (code connu) ou Error. */
-function fail(error: { message?: string } | null): never {
+function fail(error: { message?: string; code?: string } | null): never {
   const msg = (error?.message ?? '').trim();
   if (ERROR_MESSAGES[msg]) throw new GameError(msg);
+  // Fonction ou table absente : la base n'a pas reçu la dernière version de schema.sql.
+  if (['PGRST202', 'PGRST205', '42883', '42P01'].includes(error?.code ?? '')) throw new GameError('base_a_mettre_a_jour');
   throw new Error(msg || 'erreur');
 }
 
@@ -217,6 +219,17 @@ export class SupabaseBackend implements Backend {
 
   async moveCharacter(characterId: number, rank: number | null): Promise<void> {
     await this.rpc('move_character', { p_character_id: characterId, p_rank: rank });
+  }
+
+  // ---------- Top 10 personnages ----------
+
+  async topCharactersOf(userId: string): Promise<TopCharacter[]> {
+    const rows = await this.select('top_characters', (q) => q.eq('user_id', userId).order('rank'));
+    return rows.map((r) => ({ rank: num(r.rank), characterId: num(r.character_id), characterName: str(r.character_name), characterImage: str(r.character_image), animeTitle: str(r.anime_title) }));
+  }
+
+  async setTopCharacters(characterIds: number[]): Promise<void> {
+    await this.rpc('set_top_characters', { p_ids: characterIds });
   }
 
   // ---------- listes Top 10 ----------

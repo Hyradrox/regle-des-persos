@@ -13,7 +13,15 @@ export const MANGA = [
   { id: 30002, type: 'MANGA', title: { romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク' }, coverImage: { large: IMG('media/manga/cover/medium/bx30002.png') }, format: 'MANGA', startDate: { year: 1989 }, genres: ['Action', 'Drama'], averageScore: 93 },
 ];
 
+/** Une saison 2 : cachée par défaut dans le défilé. */
+const SEQUEL = { id: 20958, type: 'ANIME', title: { romaji: 'Shingeki no Kyojin Season 2', english: 'Attack on Titan Season 2', native: null }, coverImage: { large: IMG('media/anime/cover/medium/bx20958.png') }, format: 'TV', startDate: { year: 2017 }, genres: ['Action'], averageScore: 84 };
+
 export const CHARACTERS: Record<number, { id: number; name: string; role: string }[]> = {
+  16498: [
+    { id: 40882, name: 'Eren Yeager', role: 'MAIN' },
+    { id: 40881, name: 'Mikasa Ackerman', role: 'MAIN' },
+  ],
+  20958: [{ id: 40882, name: 'Eren Yeager', role: 'MAIN' }],
   813: [
     { id: 246, name: 'Gokuu Son', role: 'MAIN' },
     { id: 913, name: 'Vegeta', role: 'MAIN' },
@@ -56,6 +64,16 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST' } });
     stats.requests += 1;
     const { query, variables } = route.request().postDataJSON() as { query: string; variables: Record<string, unknown> };
+    if (query.includes('relations')) {
+      // Défilé : une page d'anime avec leurs personnages (la saison 2 vient après sa saison 1).
+      const pool = [ANIME[0], ANIME[1], SEQUEL, ANIME[2]];
+      const media = (variables.page === 1 ? pool : []).map((m) => ({
+        ...m,
+        relations: { edges: m.id === SEQUEL.id ? [{ relationType: 'PREQUEL', node: { type: 'ANIME', format: 'TV' } }] : [] },
+        characters: { edges: (CHARACTERS[m.id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } })) },
+      }));
+      return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: Number(variables.page) }, media } } });
+    }
     if (query.includes('Page(')) {
       const pool = variables.type === 'MANGA' ? MANGA : ANIME;
       const s = String(variables.search ?? '').toLowerCase();

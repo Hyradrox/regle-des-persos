@@ -20,6 +20,12 @@ AniList n'a ni titres ni résumés en français. Sources gratuites, sans clé, a
 
 Les titres français s'affichent après ceux d'AniList (pas d'attente) et sont mis en cache une semaine, même quand rien n'est trouvé. Si Wikidata ne répond pas (erreurs 502 observées), l'anglais reste affiché, sans message d'erreur. Écarté : la traduction automatique des résumés par une API (DeepL, Google Cloud, Azure) : gratuite seulement avec un compte et une clé à cacher côté serveur. À la place, un lien « Traduire avec Google Traduction » n'envoie le texte que si l'utilisateur clique.
 
+## Défilé et tournoi
+
+- **Défilé** : une seule requête AniList donne 10 anime et leurs 12 personnages principaux (au lieu de 11 requêtes). Une « saison suivante » est un anime dont la préquelle est une série TV (relation `PREQUEL` vers un anime `TV` ou `TV_SHORT`) : cachée par défaut, car ses personnages sont souvent ceux de la saison 1. Le top est enregistré automatiquement 0,9 s après le dernier choix (le temps de corriger).
+- **Tournoi** : tri par tournoi. Un tableau à élimination directe donne le n°1 ; on retire le champion de sa case et on ne rejoue que les matchs de son parcours pour le n°2, etc. Environ (n − 1) + 9 × log₂(n) duels pour un Top 10 parmi n personnages (≈ 74 pour 30), au lieu de n(n − 1)/2 comparaisons. L'état ne garde que l'ordre de départ et les réponses : le duel suivant se recalcule, ce qui rend l'annulation et la reprise simples et vérifiables (`tests/tournament.test.ts` contrôle le classement exact de 1 à 40 personnages).
+- Le Top 10 est enregistré par `set_top_characters`, qui vérifie dans la base que chaque personnage appartient bien à la personne ; c'est un instantané (il reste même si un personnage est perdu en duel ensuite).
+
 ## Base : Supabase, règles dans la base
 
 - Une base partagée est nécessaire : les choix des uns limitent ceux des autres.

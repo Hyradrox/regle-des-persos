@@ -5,6 +5,7 @@ import { rankingLabel } from '../domain/rules';
 import type { RankingKey } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
 import { useData } from '../ui/useData';
+import { TopCharactersView } from './Tournoi';
 import { LibraryFilters, LibraryList, librarySummary, useLibraryFilters } from './Library';
 import { CharacterTops, RankingView } from './Tops';
 
@@ -17,8 +18,8 @@ export default function MemberPage() {
   const { type, status } = useLibraryFilters();
   const data = useData(
     async () => {
-      const [claims, tops, rankings, library] = await Promise.all([backend.claimsOf(id), backend.topsOf(id), backend.rankingsOf(id), backend.libraryOf(id)]);
-      return { claims, tops, rankings, library };
+      const [claims, tops, rankings, library, topChars] = await Promise.all([backend.claimsOf(id), backend.topsOf(id), backend.rankingsOf(id), backend.libraryOf(id), backend.topCharactersOf(id).catch(() => [])]);
+      return { claims, tops, rankings, library, topChars };
     },
     [backend, id],
   );
@@ -60,7 +61,17 @@ export default function MemberPage() {
       ) : !data.data ? (
         <Loading />
       ) : tab === 'persos' ? (
-        <CharacterTops claims={data.data.claims} tops={data.data.tops} editable={false} />
+        <>
+          {data.data.topChars.length ? (
+            <section className="card" aria-labelledby="alltime-title">
+              <h2 id="alltime-title" className="card-title">
+                Top 10 de tous les temps
+              </h2>
+              <TopCharactersView entries={data.data.topChars} />
+            </section>
+          ) : null}
+          <CharacterTops claims={data.data.claims} tops={data.data.tops} editable={false} />
+        </>
       ) : tab === 'top10' ? (
         lists.length ? (
           lists

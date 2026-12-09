@@ -131,6 +131,21 @@ create table if not exists public.library (
 );
 
 -- ---------------------------------------------------------------------------------------
+-- Top 10 personnages de tous les temps (résultat du tournoi, parmi ses propres personnages)
+-- ---------------------------------------------------------------------------------------
+create table if not exists public.top_characters (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  rank smallint not null check (rank between 1 and 10),
+  character_id integer not null check (character_id > 0),
+  character_name text not null check (char_length(character_name) between 1 and 200),
+  character_image text not null check (public.valid_image(character_image)),
+  anime_title text not null check (char_length(anime_title) between 1 and 300),
+  saved_at timestamptz not null default now(),
+  primary key (user_id, rank),
+  unique (user_id, character_id)
+);
+
+-- ---------------------------------------------------------------------------------------
 -- Duels
 -- ---------------------------------------------------------------------------------------
 create table if not exists public.duels (
@@ -560,6 +575,34 @@ begin
 end;
 $$;
 
+-- Enregistrer son Top 10 personnages (ordre du tableau = classement), uniquement avec ses personnages.
+create or replace function public.set_top_characters(p_ids integer[])
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  u uuid := public.require_user();
+  n integer := coalesce(array_length(p_ids, 1), 0);
+begin
+  if n > 10 then
+    raise exception 'trop_d_elements';
+  end if;
+  if n <> (select count(distinct x) from unnest(p_ids) x) or exists (select 1 from unnest(p_ids) x where x is null) then
+    raise exception 'doublon';
+  end if;
+  if exists (select 1 from unnest(p_ids) x where not exists (select 1 from public.claims c where c.character_id = x and c.owner_id = u)) then
+    raise exception 'pas_proprietaire';
+  end if;
+  delete from public.top_characters where user_id = u;
+  insert into public.top_characters (user_id, rank, character_id, character_name, character_image, anime_title)
+  select u, t.ord, c.character_id, c.character_name, c.character_image, c.anime_title
+  from unnest(p_ids) with ordinality as t(id, ord)
+  join public.claims c on c.character_id = t.id;
+end;
+$$;
+
 -- =====================================================================================
 -- Droits et sécurité au niveau des lignes (RLS)
 -- =====================================================================================
@@ -567,7 +610,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels'] loop
+  foreach t in array array['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on table public.%I from anon, authenticated', t);
     execute format('grant select on table public.%I to authenticated', t);
@@ -593,7 +636,7 @@ create policy "liste_modification" on public.library for update to authenticated
 drop policy if exists "liste_suppression" on public.library;
 create policy "liste_suppression" on public.library for delete to authenticated using (user_id = (select auth.uid()));
 
--- Tops, personnages, listes Top 10 et duels : seulement par les fonctions ci-dessus.
+-- Tops, personnages, listes Top 10, Top 10 personnages et duels : seulement par les fonctions ci-dessus.
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
 revoke execute on function public.require_user() from public, anon, authenticated;
 revoke execute on function public.character_locked(integer) from public, anon, authenticated;
@@ -614,7 +657,8 @@ begin
     'public.respond_duel(uuid, boolean)',
     'public.cancel_duel(uuid)',
     'public.report_duel(uuid, uuid)',
-    'public.confirm_duel(uuid, boolean)'
+    'public.confirm_duel(uuid, boolean)',
+    'public.set_top_characters(integer[])'
   ] loop
     execute format('revoke execute on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

@@ -9,6 +9,7 @@ import { EmptyState, ErrorBox, Loading, PageHeader, Tabs } from '../ui/component
 import { useToast } from '../ui/components/feedback';
 import { MediaLine, MediaPicker } from '../ui/components/media';
 import { useData } from '../ui/useData';
+import { TopCharactersView } from './Tournoi';
 
 /** Personnages d'un membre, regroupés par anime (aussi utilisé sur la page d'un membre). */
 export function CharacterTops({ claims, tops, editable }: { claims: Claim[]; tops: AnimeTop[]; editable: boolean }) {
@@ -154,8 +155,9 @@ export default function Tops() {
   const listKey: RankingKey = rankingKeyValid(raw) ? raw : 'anime';
   const data = useData(
     async () => {
-      const [claims, tops, rankings] = await Promise.all([backend.claimsOf(me.id), backend.topsOf(me.id), backend.rankingsOf(me.id)]);
-      return { claims, tops, rankings };
+      // Top 10 personnages : facultatif (la base peut ne pas encore avoir la table).
+      const [claims, tops, rankings, topChars] = await Promise.all([backend.claimsOf(me.id), backend.topsOf(me.id), backend.rankingsOf(me.id), backend.topCharactersOf(me.id).catch(() => [])]);
+      return { claims, tops, rankings, topChars };
     },
     [backend, me.id],
   );
@@ -176,7 +178,24 @@ export default function Tops() {
       ) : !data.data ? (
         <Loading />
       ) : tab === 'persos' ? (
-        <CharacterTops claims={data.data.claims} tops={data.data.tops} editable />
+        <>
+          <section className="card" aria-labelledby="alltime-title">
+            <h2 id="alltime-title" className="card-title">
+              Mon Top 10 de tous les temps
+            </h2>
+            {data.data.topChars.length ? (
+              <TopCharactersView entries={data.data.topChars} />
+            ) : (
+              <p className="muted">{data.data.claims.length >= 2 ? 'Pas encore de Top 10 : faites s’affronter vos personnages dans le tournoi.' : 'Choisissez au moins 2 personnages (défilé ou explorer), puis lancez le tournoi.'}</p>
+            )}
+            <p>
+              <Link className="btn btn-secondary btn-sm" to="/tournoi">
+                {data.data.topChars.length ? 'Refaire le tournoi' : 'Lancer le tournoi'}
+              </Link>
+            </p>
+          </section>
+          <CharacterTops claims={data.data.claims} tops={data.data.tops} editable />
+        </>
       ) : (
         <>
           <div className="list-picker" role="group" aria-label="Choix de la liste">

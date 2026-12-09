@@ -33,6 +33,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   type_invalide: 'Cette œuvre ne correspond pas à cette liste.',
   donnees_invalides: 'Données invalides.',
   nom_invalide: 'Le pseudo doit faire entre 1 et 30 caractères.',
+  base_a_mettre_a_jour: 'La base en ligne doit être mise à jour : relancez supabase/schema.sql dans Supabase (SQL Editor, bouton Run).',
 };
 
 export class GameError extends Error {

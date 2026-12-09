@@ -3,6 +3,8 @@
 Application web pour la famille, sur téléphone et ordinateur :
 
 - **Top personnages par anime** : chacun choisit son top 1, 3 ou 5 des personnages d'un anime. **Un personnage n'appartient qu'à une seule personne** : une fois choisi, personne d'autre ne peut le prendre.
+- **Défilé** : les anime passent un par un (les plus populaires, les tendances ou un genre) ; on touche ses personnages préférés dans l'ordre, et dès que le top est complet il est enregistré et l'anime suivant arrive tout seul. Les saisons suivantes (saison 2, 3…) sont cachées par défaut.
+- **Tournoi** : vos personnages s'affrontent deux par deux, vous choisissez votre préféré à chaque fois ; le tableau désigne votre **Top 10 personnages de tous les temps**, visible par la famille. On peut annuler un choix, s'arrêter et reprendre.
 - **Tops 10** : anime, manga, tout confondu, et un top 10 par genre.
 - **Ma liste** : tout ce qu'on a vu ou lu (et ce qu'on veut voir), avec statut, note et avancement.
 - **Duels** : on mise un de ses personnages contre celui d'un autre membre. La roue tire un jeu au hasard (Smash Bros., FIFA / EA FC, jeu de combat anime type Dragon Ball FighterZ, Mario Kart, Wii Sports). On joue pour de vrai, l'un déclare le gagnant, l'autre confirme, et **le gagnant prend le personnage du perdant**.

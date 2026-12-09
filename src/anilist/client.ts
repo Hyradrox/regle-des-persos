@@ -55,6 +55,18 @@ const CHARACTERS_QUERY = `query ($id: Int, $page: Int) {
   }
 }`;
 
+const DEFILE_QUERY = `query ($page: Int, $sort: [MediaSort], $genre: String) {
+  Page(page: $page, perPage: 10) {
+    pageInfo { hasNextPage currentPage }
+    media(type: ANIME, sort: $sort, genre: $genre, isAdult: false, format_in: [TV, TV_SHORT, MOVIE, ONA, OVA]) {
+      ...card
+      relations { edges { relationType(version: 2) node { type format } } }
+      characters(perPage: 12, sort: [ROLE, FAVOURITES_DESC]) { edges { role node { id name { full native } image { large medium } } } }
+    }
+  }
+}
+${MEDIA_CARD}`;
+
 // ---------- cache ----------
 
 const memory = new Map<string, { t: number; v: unknown }>();
@@ -241,6 +253,42 @@ export async function getCharacters(animeId: number, page = 1): Promise<Page<Cha
   const c = data?.Media?.characters;
   if (!c) return { items: [], hasNext: false, page };
   return { items: c.edges.map(toCharacter), hasNext: c.pageInfo.hasNextPage, page: c.pageInfo.currentPage };
+}
+
+export interface DefileAnime extends MediaCardInfo {
+  characters: CharacterNode[];
+  /** Saison 2, 3… : suite d'une série TV (souvent les mêmes personnages). */
+  isSequel: boolean;
+}
+
+interface DefileData {
+  Page: {
+    pageInfo: { hasNextPage: boolean; currentPage: number };
+    media: (RawMedia & { relations?: { edges: { relationType: string; node: { type: string; format: string | null } }[] }; characters?: { edges: RawCharacterEdge[] } })[];
+  };
+}
+
+/** Une suite TV a pour « préquelle » un autre anime au format série TV. */
+export function isTvSequel(edges: { relationType: string; node: { type: string; format: string | null } }[] | undefined): boolean {
+  return (edges ?? []).some((e) => e.relationType === 'PREQUEL' && e.node.type === 'ANIME' && (e.node.format === 'TV' || e.node.format === 'TV_SHORT'));
+}
+
+/** Page du défilé : 10 anime avec leurs 12 personnages principaux, en une seule requête. */
+export async function defilePage(p: { page: number; sort: MediaSort; genre?: string }): Promise<Page<DefileAnime>> {
+  const data = await gql<DefileData>('defile', DEFILE_QUERY, { page: p.page, sort: [p.sort], genre: p.genre || undefined }, 6 * HOUR);
+  return {
+    page: data.Page.pageInfo.currentPage,
+    hasNext: data.Page.pageInfo.hasNextPage,
+    items: data.Page.media.map((m) => ({
+      ...toMediaRef(m),
+      format: m.format ?? null,
+      year: m.startDate?.year ?? null,
+      genres: (m.genres ?? []).filter((g) => g !== 'Hentai'),
+      score: m.averageScore ?? null,
+      characters: (m.characters?.edges ?? []).map(toCharacter),
+      isSequel: isTvSequel(m.relations?.edges),
+    })),
+  };
 }
 
 /** Pour les tests : remet le compteur de débit à zéro. */

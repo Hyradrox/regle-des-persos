@@ -17,6 +17,9 @@ const Family = lazy(() => import('./screens/Family'));
 const MemberPage = lazy(() => import('./screens/MemberPage'));
 const Profile = lazy(() => import('./screens/Profile'));
 const NotFound = lazy(() => import('./screens/NotFound'));
+const Defile = lazy(() => import('./screens/Defile'));
+const Tournoi = lazy(() => import('./screens/Tournoi'));
+const Menu = lazy(() => import('./screens/Menu'));
 
 function RouteError() {
   const error = useRouteError();
@@ -41,6 +44,9 @@ const router = createHashRouter([
         errorElement: <RouteError />,
         children: [
           { index: true, element: <Home /> },
+          { path: 'defile', element: <Defile /> },
+          { path: 'tournoi', element: <Tournoi /> },
+          { path: 'menu', element: <Menu /> },
           { path: 'explorer', element: <Explorer /> },
           { path: 'anime/:id', element: <MediaPage type="ANIME" /> },
           { path: 'manga/:id', element: <MediaPage type="MANGA" /> },

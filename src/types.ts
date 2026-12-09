@@ -68,6 +68,15 @@ export interface Claim {
 
 export type TopSize = 1 | 3 | 5;
 
+/** Top 10 personnages de tous les temps (résultat du tournoi). */
+export interface TopCharacter {
+  rank: number;
+  characterId: number;
+  characterName: string;
+  characterImage: string;
+  animeTitle: string;
+}
+
 /** Taille du top choisie par une personne pour un anime. */
 export interface AnimeTop {
   userId: string;

@@ -3,6 +3,9 @@ import { expectAccessible, expectNoHorizontalScroll, open, start } from './helpe
 
 const PAGES: [string, string][] = [
   ['/', 'Bonjour Alex'],
+  ['/defile', 'Défilé'],
+  ['/tournoi', 'Tournoi'],
+  ['/menu', 'Menu'],
   ['/explorer', 'Explorer'],
   ['/explorer?type=manga', 'Explorer'],
   ['/anime/813', 'Dragon Ball Z'],
@@ -62,12 +65,10 @@ test('aucune requête hors d’AniList, Wikidata et Wikipédia', async ({ page }
 test('la navigation principale signale la page active', async ({ page, isMobile }) => {
   await start(page);
   const nav = page.getByRole('navigation', { name: 'Navigation principale' });
-  for (const [label, title] of [
-    ['Explorer', 'Explorer'],
-    ['Mes tops', 'Mes tops'],
-    ['Ma liste', 'Ma liste'],
-    ['Duels', 'Duels'],
-  ]) {
+  const items = isMobile
+    ? ['Défilé', 'Mes tops', 'Duels', 'Menu']
+    : ['Défilé', 'Explorer', 'Mes tops', 'Tournoi', 'Ma liste', 'Duels', 'Famille'];
+  for (const [label, title] of items.map((l) => [l, l === 'Famille' ? 'La famille' : l])) {
     await nav.getByRole('link', { name: label }).click();
     await expect(page.locator('main h1')).toHaveText(title);
     await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');

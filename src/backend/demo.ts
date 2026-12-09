@@ -5,7 +5,7 @@
  */
 import { GAME_IDS } from '../domain/games';
 import { ACTIVE_DUEL, GameError, IMAGE_PREFIX, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, TOP_SIZES, validName } from '../domain/rules';
-import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, RankingEntry, RankingKey, TopSize } from '../types';
+import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
 
@@ -26,6 +26,7 @@ interface DemoState {
   rankings: { userId: string; key: RankingKey; entries: RankingEntry[] }[];
   library: LibraryEntry[];
   duels: Duel[];
+  topCharacters?: { userId: string; entries: TopCharacter[] }[];
 }
 
 export interface KeyValueStore {
@@ -267,6 +268,23 @@ export class DemoBackend implements Backend {
       other.rank = c.rank;
     }
     c.rank = rank;
+    this.save();
+  }
+
+  // ---------- Top 10 personnages ----------
+
+  async topCharactersOf(userId: string): Promise<TopCharacter[]> {
+    return clone(this.state.topCharacters?.find((t) => t.userId === userId)?.entries ?? []);
+  }
+
+  async setTopCharacters(characterIds: number[]): Promise<void> {
+    const u = this.uid();
+    if (characterIds.length > 10) throw new GameError('trop_d_elements');
+    if (new Set(characterIds).size !== characterIds.length) throw new GameError('doublon');
+    const claims = characterIds.map((id) => this.state.claims.find((c) => c.characterId === id && c.ownerId === u));
+    if (claims.some((c) => !c)) throw new GameError('pas_proprietaire');
+    const entries = (claims as Claim[]).map((c, i) => ({ rank: i + 1, characterId: c.characterId, characterName: c.characterName, characterImage: c.characterImage, animeTitle: c.animeTitle }));
+    this.state.topCharacters = [...(this.state.topCharacters ?? []).filter((t) => t.userId !== u), { userId: u, entries }];
     this.save();
   }
 

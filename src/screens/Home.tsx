@@ -66,6 +66,27 @@ export default function Home() {
         </button>
       </form>
 
+      <div className="play-buttons">
+        <Link className="play-btn" to="/defile">
+          <span className="play-emoji" aria-hidden="true">
+            🎞️
+          </span>
+          <span>
+            <strong>Défilé</strong>
+            <span className="small">Les anime passent : choisissez vos persos</span>
+          </span>
+        </Link>
+        <Link className="play-btn" to="/tournoi">
+          <span className="play-emoji" aria-hidden="true">
+            🏆
+          </span>
+          <span>
+            <strong>Tournoi</strong>
+            <span className="small">Votre Top 10 de tous les temps</span>
+          </span>
+        </Link>
+      </div>
+
       {todo.length ? (
         <section className="card card-accent" aria-labelledby="todo-title">
           <h2 id="todo-title" className="card-title">
@@ -111,9 +132,11 @@ export default function Home() {
           </h2>
           <ol className="steps">
             <li>
-              <Link to="/explorer">Cherchez un anime</Link> que vous aimez.
+              Lancez le <Link to="/defile">défilé</Link> (ou <Link to="/explorer">cherchez un anime</Link>) et choisissez votre top 1, 3 ou 5 : ces personnages deviennent à vous, personne d’autre ne peut les prendre.
             </li>
-            <li>Choisissez votre top 1, 3 ou 5, puis vos personnages préférés : ils deviennent à vous, personne d’autre ne peut les prendre.</li>
+            <li>
+              Ensuite, le <Link to="/tournoi">tournoi</Link> les fait s’affronter pour former votre Top 10 de tous les temps.
+            </li>
             <li>
               Remplissez vos <Link to="/tops?onglet=top10">tops 10</Link> et <Link to="/liste">votre liste</Link> de ce que vous avez vu ou lu.
             </li>

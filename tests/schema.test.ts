@@ -54,7 +54,7 @@ describe('comptes et profils', () => {
   });
 
   it('un visiteur non connecté n’a accès à rien', async () => {
-    for (const t of ['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels']) {
+    for (const t of ['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters']) {
       await expect(as(null, (tx) => tx.query(`select * from public.${t}`))).rejects.toThrow(/permission denied/);
     }
     await expect(rpc(null, 'set_top_size', [1, 'x', COVER, 3])).rejects.toThrow(/permission denied/);

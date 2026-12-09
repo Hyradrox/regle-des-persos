@@ -34,20 +34,32 @@ const icons = {
       <path d="M16 14.2c2.8-.4 5 1.8 5 4.8" />
     </>
   ),
+  defile: (
+    <>
+      <rect x="7" y="4" width="10" height="16" rx="2" />
+      <path d="M3 7v10M21 7v10M10 10l4 2-4 2z" />
+    </>
+  ),
+  tournoi: <path d="M3 5h4v4H3zM3 15h4v4H3zM7 7h3v10H7M10 12h4M17 10h4v4h-4zM14 12h3" />,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
 };
 
-type IconName = keyof typeof icons;
+export type IconName = keyof typeof icons;
 
-const NAV: { to: string; label: string; icon: IconName; match: RegExp; mobile: boolean }[] = [
-  { to: '/', label: 'Accueil', icon: 'home', match: /^\/$/, mobile: true },
-  { to: '/explorer', label: 'Explorer', icon: 'explore', match: /^\/(explorer|anime|manga)/, mobile: true },
-  { to: '/tops', label: 'Mes tops', icon: 'tops', match: /^\/tops/, mobile: true },
-  { to: '/liste', label: 'Ma liste', icon: 'list', match: /^\/liste/, mobile: true },
-  { to: '/duels', label: 'Duels', icon: 'duels', match: /^\/duels/, mobile: true },
-  { to: '/famille', label: 'Famille', icon: 'family', match: /^\/(famille|membre)/, mobile: false },
+/** where : 'both' (barre du bas et barre latérale), 'desktop' (barre latérale), 'mobile' (barre du bas). */
+const NAV: { to: string; label: string; icon: IconName; match: RegExp; where: 'both' | 'desktop' | 'mobile' }[] = [
+  { to: '/', label: 'Accueil', icon: 'home', match: /^\/$/, where: 'both' },
+  { to: '/defile', label: 'Défilé', icon: 'defile', match: /^\/defile/, where: 'both' },
+  { to: '/explorer', label: 'Explorer', icon: 'explore', match: /^\/(explorer|anime|manga)/, where: 'desktop' },
+  { to: '/tops', label: 'Mes tops', icon: 'tops', match: /^\/tops/, where: 'both' },
+  { to: '/tournoi', label: 'Tournoi', icon: 'tournoi', match: /^\/tournoi/, where: 'desktop' },
+  { to: '/liste', label: 'Ma liste', icon: 'list', match: /^\/liste/, where: 'desktop' },
+  { to: '/duels', label: 'Duels', icon: 'duels', match: /^\/duels/, where: 'both' },
+  { to: '/famille', label: 'Famille', icon: 'family', match: /^\/(famille|membre)/, where: 'desktop' },
+  { to: '/menu', label: 'Menu', icon: 'menu', match: /^\/(menu|explorer|anime|manga|tournoi|liste|famille|membre|profil)/, where: 'mobile' },
 ];
 
-function Icon({ name }: { name: IconName }) {
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       {icons[name]}
@@ -119,7 +131,7 @@ export function Layout() {
           </span>
         </Link>
         {NAV.map((item) => (
-          <Link key={item.to} to={item.to} className={item.mobile ? undefined : 'nav-desktop'} aria-current={item.match.test(location.pathname) ? 'page' : undefined}>
+          <Link key={item.to} to={item.to} className={item.where === 'both' ? undefined : `nav-${item.where}`} aria-current={item.match.test(location.pathname) ? 'page' : undefined}>
             <Icon name={item.icon} />
             <span>{item.label}</span>
           </Link>
