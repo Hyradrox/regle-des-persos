@@ -1,0 +1,54 @@
+# Anime en famille
+
+Application web pour la famille, sur téléphone et ordinateur :
+
+- **Top personnages par anime** : chacun choisit son top 1, 3 ou 5 des personnages d'un anime. **Un personnage n'appartient qu'à une seule personne** : une fois choisi, personne d'autre ne peut le prendre.
+- **Tops 10** : anime, manga, tout confondu, et un top 10 par genre.
+- **Ma liste** : tout ce qu'on a vu ou lu (et ce qu'on veut voir), avec statut, note et avancement.
+- **Duels** : on mise un de ses personnages contre celui d'un autre membre. La roue tire un jeu au hasard (Smash Bros., FIFA / EA FC, jeu de combat anime type Dragon Ball FighterZ, Mario Kart, Wii Sports). On joue pour de vrai, l'un déclare le gagnant, l'autre confirme, et **le gagnant prend le personnage du perdant**.
+- **Famille** : les tops, listes et victoires de chacun ; activité récente sur l'accueil.
+
+Les anime, manga, personnages et images viennent de l'[API publique d'AniList](https://docs.anilist.co/) (gratuite, sans clé, usage non commercial). Les contenus réservés aux adultes sont exclus.
+
+## Deux modes
+
+| Mode | Quand | Données |
+| --- | --- | --- |
+| **Connecté** | variables `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` définies | base Supabase gratuite de la famille, avec connexion |
+| **Démo** | sans ces variables | famille fictive (Alex, Sam, Charlie, Robin), données dans le navigateur |
+
+Mise en ligne pas à pas : [`docs/HEBERGEMENT.md`](docs/HEBERGEMENT.md).
+
+## Développer
+
+Prérequis : Node.js 22 ou plus.
+
+```bash
+npm install
+npm run dev          # http://localhost:5173/ (mode démo sans .env.local)
+```
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `npm run lint` / `npm run typecheck` | ESLint, TypeScript strict |
+| `npm test` | règles du jeu, client AniList (cache, limite de débit), **schéma SQL et sécurité dans un vrai PostgreSQL (PGlite)**, et la même partie jouée contre la base et contre le mode démo |
+| `npm run build` | site dans `dist/` |
+| `npm run test:e2e` | navigateur (format téléphone et ordinateur), AniList simulé : parcours complets dont un duel, accessibilité (axe-core), aucune requête vers un site tiers |
+| `npm run check` | tout, dans l'ordre |
+
+## Structure
+
+```text
+supabase/schema.sql   tables, règles du jeu (fonctions), sécurité RLS
+src/anilist/          client AniList (GraphQL, cache, file d'attente) et conversion des données
+src/backend/          Backend (interface), SupabaseBackend, DemoBackend, session
+src/domain/           règles partagées, roue des jeux, genres
+src/screens/          un fichier par écran
+src/ui/               composants, chargement des données
+tests/                Vitest (dont PGlite)
+e2e/                  Playwright
+```
+
+## Données personnelles
+
+Pas de publicité, pas de pistage, pas de statistiques. Les données de la famille (pseudos, tops, listes, duels) sont dans votre projet Supabase, lisibles par les membres connectés seulement ; chacun ne modifie que les siennes. Le site n'accepte que deux origines réseau en plus de lui-même : AniList et votre projet Supabase (politique de sécurité du contenu).

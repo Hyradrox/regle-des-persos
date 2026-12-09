@@ -1,0 +1,182 @@
+/**
+ * Règles du jeu partagées par l'interface et le mode démo. Les mêmes règles sont appliquées par la
+ * base (supabase/schema.sql) : c'est elle qui fait foi en ligne. Fonctions pures (tests/domain.test.ts).
+ */
+import type { Claim, Duel, DuelStatus, LibraryStatus, MediaType, RankingKey, TopSize } from '../types';
+import { GENRE_IDS, genreLabel } from './genres';
+
+export const TOP_SIZES: readonly TopSize[] = [1, 3, 5];
+export const RANKING_SIZE = 10;
+/** Seules les images d'AniList sont acceptées (aussi vérifié par la base). */
+export const IMAGE_PREFIX = 'https://s4.anilist.co/';
+
+/** Codes d'erreur renvoyés par la base (RAISE EXCEPTION) et par le mode démo. */
+export const ERROR_MESSAGES: Record<string, string> = {
+  non_connecte: 'Vous n’êtes plus connecté : reconnectez-vous.',
+  deja_pris: 'Ce personnage est déjà choisi par quelqu’un. Pour l’avoir, il faut le gagner en duel !',
+  deja_a_vous: 'Ce personnage est déjà à vous.',
+  top_absent: 'Choisissez d’abord la taille de votre top pour cet anime (1, 3 ou 5).',
+  top_plein: 'Votre top est complet : retirez d’abord un personnage.',
+  rang_invalide: 'Place invalide dans le top.',
+  rang_occupe: 'Cette place est déjà prise dans votre top : libérez-la d’abord.',
+  pas_proprietaire: 'Ce personnage n’est pas à vous.',
+  en_jeu: 'Ce personnage est mis en jeu dans un duel en cours : attendez la fin du duel.',
+  reserve_seulement_duel: 'Seuls les personnages gagnés en duel peuvent aller en réserve.',
+  adversaire_invalide: 'Adversaire invalide.',
+  duel_introuvable: 'Duel introuvable.',
+  action_interdite: 'Vous ne pouvez pas faire cette action sur ce duel.',
+  etat_invalide: 'Le duel a changé entre-temps : rechargez la page.',
+  gagnant_invalide: 'Le gagnant doit être l’un des deux joueurs.',
+  liste_invalide: 'Liste inconnue.',
+  trop_d_elements: `Une liste contient au plus ${RANKING_SIZE} œuvres.`,
+  doublon: 'Cette œuvre est déjà dans la liste.',
+  type_invalide: 'Cette œuvre ne correspond pas à cette liste.',
+  donnees_invalides: 'Données invalides.',
+  nom_invalide: 'Le pseudo doit faire entre 1 et 30 caractères.',
+};
+
+export class GameError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.name = 'GameError';
+    this.code = code;
+  }
+}
+
+/** Message lisible pour une erreur de la base, du mode démo ou du réseau. */
+export function errorMessage(e: unknown): string {
+  const raw = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+  const code = e instanceof GameError ? e.code : raw.trim();
+  if (ERROR_MESSAGES[code]) return ERROR_MESSAGES[code];
+  if (/duplicate key|23505/.test(raw)) return ERROR_MESSAGES.deja_pris;
+  if (/fetch|network|load failed/i.test(raw)) return 'Connexion impossible : vérifiez votre accès à Internet.';
+  return 'Une erreur est survenue. Réessayez dans un instant.';
+}
+
+// ---------- Tops de personnages ----------
+
+/** Première place libre d'un top de `size` places, ou null. */
+export function firstFreeRank(taken: (number | null)[], size: number): number | null {
+  for (let r = 1; r <= size; r += 1) if (!taken.includes(r)) return r;
+  return null;
+}
+
+/** Ce que devient chaque personnage quand on réduit un top : gardé, en réserve (gagné en duel) ou libéré. */
+export function shrinkEffect(claims: Pick<Claim, 'characterId' | 'rank' | 'acquiredVia'>[], size: number): { release: number[]; reserve: number[] } {
+  const release: number[] = [];
+  const reserve: number[] = [];
+  for (const c of claims) {
+    if (c.rank === null || c.rank <= size) continue;
+    (c.acquiredVia === 'duel' ? reserve : release).push(c.characterId);
+  }
+  return { release, reserve };
+}
+
+// ---------- Listes Top 10 ----------
+
+export function rankingKeyValid(key: string): key is RankingKey {
+  return key === 'anime' || key === 'manga' || key === 'all' || (key.startsWith('genre:') && GENRE_IDS.has(key.slice(6)));
+}
+
+export function rankingLabel(key: RankingKey): string {
+  if (key === 'anime') return 'Top 10 anime';
+  if (key === 'manga') return 'Top 10 manga';
+  if (key === 'all') return 'Top 10 tout confondu';
+  return `Top 10 ${genreLabel(key.slice(6))}`;
+}
+
+/** Types d'œuvres acceptés par une liste. */
+export function rankingAccepts(key: RankingKey, type: MediaType): boolean {
+  if (key === 'anime') return type === 'ANIME';
+  if (key === 'manga') return type === 'MANGA';
+  return true;
+}
+
+/** Déplace l'élément `index` de `delta` places (−1 : monter, +1 : descendre). */
+export function move<T>(list: readonly T[], index: number, delta: number): T[] {
+  const to = index + delta;
+  if (index < 0 || index >= list.length || to < 0 || to >= list.length) return [...list];
+  const next = [...list];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+// ---------- Liste « vu / lu » ----------
+
+export const LIBRARY_STATUSES: readonly LibraryStatus[] = ['termine', 'en_cours', 'a_voir', 'abandonne'];
+
+export function statusLabel(status: LibraryStatus, type: MediaType): string {
+  const anime = type === 'ANIME';
+  switch (status) {
+    case 'termine':
+      return anime ? 'Vu' : 'Lu';
+    case 'en_cours':
+      return 'En cours';
+    case 'a_voir':
+      return anime ? 'À voir' : 'À lire';
+    case 'abandonne':
+      return 'Abandonné';
+  }
+}
+
+// ---------- Duels ----------
+
+export const ACTIVE_DUEL: readonly DuelStatus[] = ['propose', 'en_cours', 'a_confirmer'];
+
+export function isActive(d: Pick<Duel, 'status'>): boolean {
+  return ACTIVE_DUEL.includes(d.status);
+}
+
+/** Personnages bloqués par un duel en cours (ni libérables, ni misables ailleurs). */
+export function lockedCharacters(duels: Pick<Duel, 'status' | 'challengerCharacter' | 'opponentCharacter'>[]): Set<number> {
+  const s = new Set<number>();
+  for (const d of duels) {
+    if (!isActive(d)) continue;
+    s.add(d.challengerCharacter.id);
+    s.add(d.opponentCharacter.id);
+  }
+  return s;
+}
+
+export type DuelAction = 'accepter' | 'refuser' | 'annuler' | 'declarer' | 'confirmer' | 'contester';
+
+/** Actions possibles pour `userId` sur un duel. */
+export function duelActions(d: Pick<Duel, 'status' | 'challengerId' | 'opponentId' | 'reportedBy'>, userId: string): DuelAction[] {
+  const player = userId === d.challengerId || userId === d.opponentId;
+  if (!player) return [];
+  switch (d.status) {
+    case 'propose':
+      return userId === d.opponentId ? ['accepter', 'refuser'] : ['annuler'];
+    case 'en_cours':
+      return ['declarer'];
+    case 'a_confirmer':
+      return userId === d.reportedBy ? [] : ['confirmer', 'contester'];
+    default:
+      return [];
+  }
+}
+
+export function duelStatusLabel(status: DuelStatus): string {
+  return {
+    propose: 'Défi envoyé',
+    refuse: 'Refusé',
+    annule: 'Annulé',
+    en_cours: 'À jouer',
+    a_confirmer: 'Résultat à confirmer',
+    termine: 'Terminé',
+  }[status];
+}
+
+/** Couleur stable d'un membre, tirée de son identifiant. */
+const COLORS = ['#f472b6', '#60a5fa', '#34d399', '#fbbf24', '#a78bfa', '#f87171', '#22d3ee', '#fb923c'];
+export function memberColor(id: string): string {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+
+export function validName(name: string): boolean {
+  const n = name.trim();
+  return n.length >= 1 && n.length <= 30;
+}

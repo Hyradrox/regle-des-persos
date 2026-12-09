@@ -1,0 +1,38 @@
+# Décisions techniques
+
+## API des œuvres : AniList
+
+| Option | Pour | Contre | Choix |
+| --- | --- | --- | --- |
+| **AniList** (GraphQL) | gratuite, sans clé, appelable depuis le navigateur (CORS `*`), une requête donne une œuvre et ses personnages avec images, filtre `isAdult` | limite 90 requêtes/min (30 en mode dégradé, constaté en décembre 2026), partagée par toute la maison | **retenue** |
+| Jikan (MyAnimeList non officiel) | gratuite, sans clé | API REST : plus de requêtes pour la même page ; ~3 requêtes/s, 60/min | non |
+
+Parade à la limite : cache (mémoire + navigateur, 6 h à 7 jours selon la requête), une seule requête à la fois, respect des en-têtes `X-RateLimit-*`, nouvel essai automatique si l'attente demandée est courte, sinon message clair. Les tops, listes et duels gardent un **instantané** (titre, image) : les afficher ne demande aucun appel à AniList.
+
+Identifiants : ceux d'AniList (œuvres et personnages). Un même personnage a le même identifiant dans toutes ses œuvres : la règle « un seul propriétaire » est donc globale (Goku pris dans *Dragon Ball Z* l'est aussi dans *Dragon Ball Super*).
+
+## Base : Supabase, règles dans la base
+
+- Une base partagée est nécessaire : les choix des uns limitent ceux des autres.
+- **Les règles sont appliquées par PostgreSQL** (fonctions `SECURITY DEFINER` qui vérifient `auth.uid()`), pas seulement par le site : clé primaire sur `character_id`, top 1/3/5, personnages bloqués pendant un duel (`for update` contre les doubles clics simultanés), jeu tiré par `random()` dans la base, transfert seulement après confirmation de l'autre joueur.
+- Lecture : toute la famille lit tout (transparence du jeu). Écriture : chacun ses données ; tops, personnages, listes Top 10 et duels uniquement par les fonctions. Aucun droit pour `anon`.
+- Images : seules les adresses `https://s4.anilist.co/` sont acceptées (contrainte SQL et site), ce qui interdit d'afficher une image de pistage.
+- Échange de deux places : contrainte d'unicité **différable** (`set constraints … deferred`).
+
+## Duels
+
+Choisi avec l'utilisateur : les deux misent, le gagnant prend. États : `propose` → `en_cours` (jeu tiré) → `a_confirmer` → `termine` ; ou `refuse` / `annule`. Contester remet en `en_cours`. Le personnage gagné va à la première place libre du top du gagnant pour cet anime, sinon en **réserve** (seuls les gains de duel peuvent y être ; réduire son top libère les personnages choisis en trop mais garde les gains en réserve : impossible d'accumuler des personnages choisis).
+
+## Mode démo et test « contrat »
+
+`DemoBackend` reproduit les règles en TypeScript (mêmes codes d'erreur). `tests/contract.test.ts` joue **la même partie** contre la base (PGlite) et contre le mode démo : les deux doivent donner les mêmes résultats. Les tests de bout en bout tournent en mode démo avec AniList simulé.
+
+## Sécurité du site
+
+- Politique de sécurité du contenu (balise `<meta>`, GitHub Pages ne permettant pas d'en-têtes) : scripts et styles du site seulement, images d'AniList, connexions vers AniList et le projet Supabase.
+- Aucun HTML d'AniList interprété : les résumés sont convertis en texte.
+- Comptes créés par l'administrateur, inscriptions fermées ; seule la clé publique est dans le site.
+
+## Comptes
+
+Choisi avec l'utilisateur : l'administrateur crée les comptes dans Supabase. L'envoi d'e-mails gratuit de Supabase ne sert qu'à l'équipe du projet : pas de « mot de passe oublié » par e-mail, l'administrateur le change en SQL (voir le guide).

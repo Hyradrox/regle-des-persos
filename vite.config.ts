@@ -1,0 +1,106 @@
+import { loadEnv, type Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+
+/** Domaines autorisés : AniList (données et images) et le projet Supabase, rien d'autre. */
+export const ANILIST_API = 'https://graphql.anilist.co';
+export const ANILIST_IMAGES = 'https://s4.anilist.co';
+
+function originOf(url: string): string {
+  if (!url) return '';
+  try {
+    return new URL(url).origin;
+  } catch {
+    throw new Error(`VITE_SUPABASE_URL invalide : « ${url} »`);
+  }
+}
+
+/**
+ * Politique de sécurité du contenu (CSP), ajoutée seulement à la construction (le serveur de
+ * développement a besoin de scripts en ligne). GitHub Pages ne permet pas d'en-têtes : balise <meta>.
+ */
+function contentSecurityPolicy(supabaseUrl: string): Plugin {
+  const supabaseOrigin = originOf(supabaseUrl);
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    `img-src 'self' data: ${ANILIST_IMAGES}`,
+    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
+    "font-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+  return {
+    name: 'csp',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`),
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env };
+  return {
+    // Chemins relatifs : fonctionne à la racine d'un domaine comme dans un sous-dossier (GitHub Pages).
+    base: './',
+    plugins: [
+      react(),
+      contentSecurityPolicy(String(env.VITE_SUPABASE_URL ?? '').trim()),
+      VitePWA({
+        registerType: 'prompt',
+        injectRegister: false,
+        includeAssets: ['icons/icon.svg'],
+        manifest: {
+          name: 'Anime en famille',
+          short_name: 'Anime famille',
+          description: 'Tops de personnages, tops 10, liste des anime vus et duels à la roue, en famille.',
+          lang: 'fr',
+          dir: 'ltr',
+          start_url: './',
+          scope: './',
+          display: 'standalone',
+          orientation: 'any',
+          background_color: '#120f1f',
+          theme_color: '#7c3aed',
+          categories: ['entertainment'],
+          icons: [
+            { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+          navigateFallback: 'index.html',
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              // Affiches et portraits AniList : gardés en cache pour économiser la bande passante.
+              urlPattern: ({ url }) => url.origin === ANILIST_IMAGES,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'anilist-images',
+                cacheableResponse: { statuses: [0, 200] },
+                expiration: { maxEntries: 400, maxAgeSeconds: 30 * 24 * 3600 },
+              },
+            },
+          ],
+        },
+      }),
+    ],
+    build: {
+      target: 'es2022',
+    },
+    test: {
+      include: ['tests/**/*.test.ts'],
+      environment: 'node',
+      testTimeout: 60_000,
+      hookTimeout: 60_000,
+    },
+  };
+});

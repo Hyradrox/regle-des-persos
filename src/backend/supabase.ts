@@ -1,0 +1,277 @@
+/**
+ * Implémentation Supabase : lectures directes (toute la famille peut lire), écritures par les
+ * fonctions de supabase/schema.sql (qui appliquent les règles du jeu), sauf la liste vu / lu.
+ * La clé utilisée est la clé PUBLIQUE du projet : ce sont les règles RLS qui protègent les données.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { GameError, ERROR_MESSAGES, memberColor } from '../domain/rules';
+import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, RankingEntry, RankingKey, TopSize } from '../types';
+import type { Backend, LibraryInput } from './types';
+import { emitChange } from './events';
+
+type Row = Record<string, unknown>;
+type Query = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
+
+const str = (v: unknown) => String(v ?? '');
+const num = (v: unknown) => Number(v);
+const nullableNum = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+export function toMember(r: Row): Member {
+  const id = str(r.id);
+  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id) };
+}
+
+export function toClaim(r: Row): Claim {
+  return {
+    characterId: num(r.character_id),
+    characterName: str(r.character_name),
+    characterImage: str(r.character_image),
+    ownerId: str(r.owner_id),
+    animeId: num(r.anime_id),
+    animeTitle: str(r.anime_title),
+    animeImage: str(r.anime_image),
+    rank: nullableNum(r.rank),
+    acquiredVia: r.acquired_via === 'duel' ? 'duel' : 'choix',
+    acquiredAt: str(r.acquired_at),
+  };
+}
+
+export function toTop(r: Row): AnimeTop {
+  return { userId: str(r.user_id), animeId: num(r.anime_id), animeTitle: str(r.anime_title), animeImage: str(r.anime_image), size: num(r.size) as TopSize };
+}
+
+export function toLibrary(r: Row): LibraryEntry {
+  return {
+    userId: str(r.user_id),
+    id: num(r.media_id),
+    type: str(r.media_type) as MediaType,
+    title: str(r.title),
+    image: str(r.image),
+    status: str(r.status) as LibraryStatus,
+    score: nullableNum(r.score),
+    progress: nullableNum(r.progress),
+    updatedAt: str(r.updated_at),
+  };
+}
+
+export function toDuel(r: Row): Duel {
+  return {
+    id: str(r.id),
+    challengerId: str(r.challenger_id),
+    opponentId: str(r.opponent_id),
+    challengerCharacter: { id: num(r.challenger_character_id), name: str(r.challenger_character_name), image: str(r.challenger_character_image) },
+    opponentCharacter: { id: num(r.opponent_character_id), name: str(r.opponent_character_name), image: str(r.opponent_character_image) },
+    status: str(r.status) as DuelStatus,
+    game: (r.game as GameId | null) ?? null,
+    reportedBy: (r.reported_by as string | null) ?? null,
+    reportedWinner: (r.reported_winner as string | null) ?? null,
+    winnerId: (r.winner_id as string | null) ?? null,
+    createdAt: str(r.created_at),
+    updatedAt: str(r.updated_at),
+  };
+}
+
+export function groupRankings(rows: Row[]): Partial<Record<RankingKey, RankingEntry[]>> {
+  const out: Partial<Record<RankingKey, RankingEntry[]>> = {};
+  for (const r of rows) {
+    const key = str(r.list_key) as RankingKey;
+    (out[key] ??= []).push({ id: num(r.media_id), type: str(r.media_type) as MediaType, title: str(r.title), image: str(r.image), rank: num(r.rank) });
+  }
+  for (const list of Object.values(out)) list?.sort((a, b) => a.rank - b.rank);
+  return out;
+}
+
+/** Erreur de la base → GameError (code connu) ou Error. */
+function fail(error: { message?: string } | null): never {
+  const msg = (error?.message ?? '').trim();
+  if (ERROR_MESSAGES[msg]) throw new GameError(msg);
+  throw new Error(msg || 'erreur');
+}
+
+export class SupabaseBackend implements Backend {
+  readonly mode = 'supabase' as const;
+  private readonly client: SupabaseClient;
+  private userId: string | null = null;
+
+  constructor(client: SupabaseClient) {
+    this.client = client;
+  }
+
+  private async me(): Promise<string> {
+    if (this.userId) return this.userId;
+    const user = await this.currentUser();
+    if (!user) throw new GameError('non_connecte');
+    return user.id;
+  }
+
+  private async rpc(fn: string, args: Record<string, unknown>): Promise<unknown> {
+    const { data, error } = await this.client.rpc(fn, args);
+    if (error) fail(error);
+    emitChange();
+    return data;
+  }
+
+  private async select(table: string, build: (q: Query) => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<Row[]> {
+    const { data, error } = await build(this.client.from(table).select('*'));
+    if (error) fail(error);
+    return (data ?? []) as Row[];
+  }
+
+  // ---------- session ----------
+
+  async currentUser(): Promise<Me | null> {
+    const { data } = await this.client.auth.getSession();
+    const u = data.session?.user;
+    this.userId = u?.id ?? null;
+    return u ? { id: u.id, email: u.email ?? '' } : null;
+  }
+
+  async signIn(email: string, password: string): Promise<void> {
+    const { error } = await this.client.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw error;
+  }
+
+  async signOut(): Promise<void> {
+    this.userId = null;
+    await this.client.auth.signOut({ scope: 'local' });
+  }
+
+  async changePassword(password: string): Promise<void> {
+    const { error } = await this.client.auth.updateUser({ password });
+    if (error) throw error;
+  }
+
+  onAuthChange(cb: () => void): () => void {
+    const { data } = this.client.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') this.userId = null;
+      // Pas d'appel à Supabase dans ce rappel (recommandation de la bibliothèque).
+      setTimeout(cb, 0);
+    });
+    return () => data.subscription.unsubscribe();
+  }
+
+  // ---------- membres ----------
+
+  async listMembers(): Promise<Member[]> {
+    const rows = await this.select('profiles', (q) => q.order('display_name'));
+    return rows.map(toMember);
+  }
+
+  async updateProfile(p: { displayName: string; avatarUrl: string | null }): Promise<void> {
+    const id = await this.me();
+    const { error } = await this.client.from('profiles').update({ display_name: p.displayName.trim(), avatar_url: p.avatarUrl }).eq('id', id);
+    if (error) fail({ message: /check/.test(error.message) ? 'nom_invalide' : error.message });
+    emitChange();
+  }
+
+  // ---------- personnages ----------
+
+  async claimsForAnime(animeId: number): Promise<Claim[]> {
+    return (await this.select('claims', (q) => q.eq('anime_id', animeId))).map(toClaim);
+  }
+
+  async claimsForCharacters(ids: number[]): Promise<Claim[]> {
+    if (!ids.length) return [];
+    const out: Claim[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      out.push(...(await this.select('claims', (q) => q.in('character_id', chunk))).map(toClaim));
+    }
+    return out;
+  }
+
+  async claimsOf(userId: string): Promise<Claim[]> {
+    return (await this.select('claims', (q) => q.eq('owner_id', userId).order('anime_title').order('rank'))).map(toClaim);
+  }
+
+  async recentClaims(limit: number): Promise<Claim[]> {
+    return (await this.select('claims', (q) => q.order('acquired_at', { ascending: false }).limit(limit))).map(toClaim);
+  }
+
+  async topsOf(userId: string): Promise<AnimeTop[]> {
+    return (await this.select('anime_tops', (q) => q.eq('user_id', userId).order('updated_at', { ascending: false }))).map(toTop);
+  }
+
+  async setTopSize(anime: { id: number; title: string; image: string }, size: TopSize): Promise<void> {
+    await this.rpc('set_top_size', { p_anime_id: anime.id, p_anime_title: anime.title, p_anime_image: anime.image, p_size: size });
+  }
+
+  async claimCharacter(anime: { id: number; title: string; image: string }, c: { id: number; name: string; image: string }, rank: number | null): Promise<void> {
+    await this.rpc('claim_character', {
+      p_anime_id: anime.id,
+      p_anime_title: anime.title,
+      p_anime_image: anime.image,
+      p_character_id: c.id,
+      p_character_name: c.name,
+      p_character_image: c.image,
+      p_rank: rank,
+    });
+  }
+
+  async releaseCharacter(characterId: number): Promise<void> {
+    await this.rpc('release_character', { p_character_id: characterId });
+  }
+
+  async moveCharacter(characterId: number, rank: number | null): Promise<void> {
+    await this.rpc('move_character', { p_character_id: characterId, p_rank: rank });
+  }
+
+  // ---------- listes Top 10 ----------
+
+  async rankingsOf(userId: string): Promise<Partial<Record<RankingKey, RankingEntry[]>>> {
+    return groupRankings(await this.select('rankings', (q) => q.eq('user_id', userId).order('rank')));
+  }
+
+  async setRanking(key: RankingKey, items: { id: number; type: MediaType; title: string; image: string }[]): Promise<void> {
+    await this.rpc('set_ranking', { p_key: key, p_items: items.map(({ id, type, title, image }) => ({ id, type, title, image })) });
+  }
+
+  // ---------- liste vu / lu ----------
+
+  async libraryOf(userId: string): Promise<LibraryEntry[]> {
+    return (await this.select('library', (q) => q.eq('user_id', userId).order('updated_at', { ascending: false }))).map(toLibrary);
+  }
+
+  async saveLibrary(e: LibraryInput): Promise<void> {
+    const id = await this.me();
+    const { error } = await this.client.from('library').upsert(
+      { user_id: id, media_id: e.id, media_type: e.type, title: e.title, image: e.image, status: e.status, score: e.score, progress: e.progress, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,media_id' },
+    );
+    if (error) fail({ message: /check/.test(error.message) ? 'donnees_invalides' : error.message });
+    emitChange();
+  }
+
+  async removeLibrary(mediaId: number): Promise<void> {
+    const id = await this.me();
+    const { error } = await this.client.from('library').delete().eq('user_id', id).eq('media_id', mediaId);
+    if (error) fail(error);
+    emitChange();
+  }
+
+  // ---------- duels ----------
+
+  async listDuels(): Promise<Duel[]> {
+    return (await this.select('duels', (q) => q.order('updated_at', { ascending: false }).limit(200))).map(toDuel);
+  }
+
+  async createDuel(p: { opponentId: string; myCharacterId: number; theirCharacterId: number }): Promise<string> {
+    return String(await this.rpc('create_duel', { p_opponent: p.opponentId, p_my_character: p.myCharacterId, p_their_character: p.theirCharacterId }));
+  }
+
+  async respondDuel(id: string, accept: boolean): Promise<void> {
+    await this.rpc('respond_duel', { p_duel: id, p_accept: accept });
+  }
+
+  async cancelDuel(id: string): Promise<void> {
+    await this.rpc('cancel_duel', { p_duel: id });
+  }
+
+  async reportDuel(id: string, winnerId: string): Promise<void> {
+    await this.rpc('report_duel', { p_duel: id, p_winner: winnerId });
+  }
+
+  async confirmDuel(id: string, agree: boolean): Promise<void> {
+    await this.rpc('confirm_duel', { p_duel: id, p_agree: agree });
+  }
+}

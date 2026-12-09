@@ -1,0 +1,18 @@
+node_modules/
+dist/
+dist-e2e/
+dev-dist/
+playwright-report/
+test-results/
+blob-report/
+*.tsbuildinfo
+
+# Éditeurs et systèmes
+.idea/
+.DS_Store
+Thumbs.db
+
+# Variables d'environnement locales (adresse et clé Supabase de développement)
+.env
+.env.local
+.env.*.local

@@ -1,0 +1,206 @@
+/** Mes tops : mes personnages (par anime) et mes listes Top 10 (anime, manga, tout confondu, par genre). */
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { useSession } from '../backend/context';
+import { GENRES } from '../domain/genres';
+import { errorMessage, move, rankingKeyValid, rankingLabel, RANKING_SIZE } from '../domain/rules';
+import type { AnimeTop, Claim, MediaRef, MediaType, RankingEntry, RankingKey } from '../types';
+import { EmptyState, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
+import { useToast } from '../ui/components/feedback';
+import { MediaLine, MediaPicker } from '../ui/components/media';
+import { useData } from '../ui/useData';
+
+/** Personnages d'un membre, regroupés par anime (aussi utilisé sur la page d'un membre). */
+export function CharacterTops({ claims, tops, editable }: { claims: Claim[]; tops: AnimeTop[]; editable: boolean }) {
+  const groups = new Map<number, { title: string; image: string; size: number | null; claims: Claim[] }>();
+  for (const t of tops) groups.set(t.animeId, { title: t.animeTitle, image: t.animeImage, size: t.size, claims: [] });
+  for (const c of claims) {
+    const g = groups.get(c.animeId) ?? { title: c.animeTitle, image: c.animeImage, size: null, claims: [] };
+    g.claims.push(c);
+    groups.set(c.animeId, g);
+  }
+  const list = [...groups.entries()].filter(([, g]) => g.claims.length || editable).sort((a, b) => a[1].title.localeCompare(b[1].title));
+  if (!list.length) {
+    return (
+      <EmptyState action={editable ? <Link className="btn btn-primary" to="/explorer">Explorer les anime</Link> : undefined}>
+        {editable ? 'Aucun personnage pour l’instant. Ouvrez un anime, choisissez la taille de votre top, puis vos personnages.' : 'Aucun personnage pour l’instant.'}
+      </EmptyState>
+    );
+  }
+  return (
+    <div className="anime-tops">
+      {list.map(([animeId, g]) => {
+        const ranked = g.claims.filter((c) => c.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+        const reserve = g.claims.filter((c) => c.rank === null);
+        return (
+          <section key={animeId} className="card anime-top" aria-labelledby={`at-${animeId}`}>
+            <div className="anime-top-head">
+              <img src={g.image} alt="" width={46} height={65} loading="lazy" />
+              <h3 id={`at-${animeId}`}>
+                <Link to={`/anime/${animeId}`}>{g.title}</Link>
+              </h3>
+              {g.size ? <span className="tag">Top {g.size}</span> : null}
+            </div>
+            {ranked.length || reserve.length ? (
+              <ol className="char-row">
+                {ranked.map((c) => (
+                  <li key={c.characterId}>
+                    <span className="rank-badge">{c.rank}</span>
+                    <img src={c.characterImage} alt="" width={70} height={98} loading="lazy" />
+                    <span>{c.characterName}</span>
+                  </li>
+                ))}
+                {reserve.map((c) => (
+                  <li key={c.characterId} className="reserve">
+                    <span className="rank-badge">R</span>
+                    <img src={c.characterImage} alt="" width={70} height={98} loading="lazy" />
+                    <span>
+                      {c.characterName} <span className="small muted">(réserve)</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="small muted">Top choisi, aucun personnage encore.</p>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Une liste Top 10 en lecture (page d'un membre). */
+export function RankingView({ entries }: { entries: RankingEntry[] }) {
+  return (
+    <ol className="ranking">
+      {entries.map((e) => (
+        <li key={e.id}>
+          <MediaLine media={e} rank={e.rank} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function RankingEditor({ listKey, entries }: { listKey: RankingKey; entries: RankingEntry[] }) {
+  const { backend } = useSession();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const types: MediaType[] = listKey === 'anime' ? ['ANIME'] : listKey === 'manga' ? ['MANGA'] : ['ANIME', 'MANGA'];
+  const genre = listKey.startsWith('genre:') ? listKey.slice(6) : undefined;
+
+  const save = async (items: MediaRef[], ok?: string) => {
+    setBusy(true);
+    try {
+      await backend.setRanking(listKey, items);
+      if (ok) toast(ok);
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="stack">
+      {entries.length ? (
+        <ol className="ranking">
+          {entries.map((e, i) => (
+            <li key={e.id}>
+              <MediaLine media={e} rank={i + 1}>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={busy || i === 0} onClick={() => void save(move(entries, i, -1))} aria-label={`Monter ${e.title}`}>
+                  ↑
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={busy || i === entries.length - 1} onClick={() => void save(move(entries, i, 1))} aria-label={`Descendre ${e.title}`}>
+                  ↓
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void save(entries.filter((x) => x.id !== e.id), 'Retiré.')}>
+                  Retirer<span className="sr-only"> {e.title}</span>
+                </button>
+              </MediaLine>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted">Liste vide.</p>
+      )}
+      {entries.length < RANKING_SIZE ? (
+        <section className="card" aria-labelledby="add-title">
+          <h3 id="add-title" className="small-title">
+            Ajouter (place n°{entries.length + 1})
+          </h3>
+          <MediaPicker
+            key={listKey}
+            types={types}
+            genre={genre}
+            label={genre ? 'Chercher une œuvre de ce genre' : 'Chercher une œuvre'}
+            exclude={new Set(entries.map((e) => e.id))}
+            onPick={(m) => void save([...entries, m], `${m.title} ajouté (n°${entries.length + 1}).`)}
+          />
+        </section>
+      ) : (
+        <p className="notice">Liste complète ({RANKING_SIZE} œuvres). Retirez-en une pour en ajouter une autre.</p>
+      )}
+    </div>
+  );
+}
+
+export default function Tops() {
+  const { backend, me } = useSession();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('onglet') === 'top10' ? 'top10' : 'persos';
+  const raw = params.get('liste') ?? 'anime';
+  const listKey: RankingKey = rankingKeyValid(raw) ? raw : 'anime';
+  const data = useData(
+    async () => {
+      const [claims, tops, rankings] = await Promise.all([backend.claimsOf(me.id), backend.topsOf(me.id), backend.rankingsOf(me.id)]);
+      return { claims, tops, rankings };
+    },
+    [backend, me.id],
+  );
+  const setList = (key: string) => setParams({ onglet: 'top10', liste: key }, { replace: true });
+
+  return (
+    <>
+      <PageHeader title="Mes tops" />
+      <Tabs
+        label="Sections"
+        items={[
+          { to: '/tops', label: 'Mes personnages', current: tab === 'persos', count: data.data?.claims.length },
+          { to: `/tops?onglet=top10&liste=${encodeURIComponent(listKey)}`, label: 'Mes tops 10', current: tab === 'top10' },
+        ]}
+      />
+      {data.error ? (
+        <ErrorBox error={data.error} onRetry={data.reload} />
+      ) : !data.data ? (
+        <Loading />
+      ) : tab === 'persos' ? (
+        <CharacterTops claims={data.data.claims} tops={data.data.tops} editable />
+      ) : (
+        <>
+          <div className="list-picker" role="group" aria-label="Choix de la liste">
+            {(['anime', 'manga', 'all'] as RankingKey[]).map((k) => (
+              <button key={k} type="button" className={`chip-btn${listKey === k ? ' on' : ''}`} aria-pressed={listKey === k} onClick={() => setList(k)}>
+                {rankingLabel(k)} <span className="tab-count">{data.data?.rankings[k]?.length ?? 0}</span>
+              </button>
+            ))}
+            <label className="sr-only" htmlFor="genre-list">
+              Top 10 par genre
+            </label>
+            <select id="genre-list" value={listKey.startsWith('genre:') ? listKey : ''} onChange={(e) => e.target.value && setList(e.target.value)}>
+              <option value="">Top 10 par genre…</option>
+              {GENRES.map((g) => (
+                <option key={g.id} value={`genre:${g.id}`}>
+                  {g.label} ({data.data?.rankings[`genre:${g.id}`]?.length ?? 0})
+                </option>
+              ))}
+            </select>
+          </div>
+          <h2>{rankingLabel(listKey)}</h2>
+          <RankingEditor key={listKey} listKey={listKey} entries={data.data.rankings[listKey] ?? []} />
+        </>
+      )}
+    </>
+  );
+}

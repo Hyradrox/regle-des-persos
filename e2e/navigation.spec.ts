@@ -1,0 +1,79 @@
+import { expect, test } from '@playwright/test';
+import { expectAccessible, expectNoHorizontalScroll, open, start } from './helpers';
+
+const PAGES: [string, string][] = [
+  ['/', 'Bonjour Alex'],
+  ['/explorer', 'Explorer'],
+  ['/explorer?type=manga', 'Explorer'],
+  ['/anime/813', 'Dragon Ball Z'],
+  ['/manga/30002', 'Berserk'],
+  ['/tops', 'Mes tops'],
+  ['/tops?onglet=top10', 'Mes tops'],
+  ['/liste', 'Ma liste'],
+  ['/duels', 'Duels'],
+  ['/duels/nouveau', 'Lancer un défi'],
+  ['/famille', 'La famille'],
+  ['/membre/demo-0002-sam', 'Sam'],
+  ['/profil', 'Mon profil'],
+  ['/page/inexistante', 'Page introuvable'],
+];
+
+for (const [path, title] of PAGES) {
+  test(`${path} : un seul h1, accessible, sans débordement`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await start(page);
+    await open(page, path);
+    await expect(page.locator('main h1')).toHaveText(title);
+    await expect(page).toHaveTitle(/Anime en famille/);
+    // Contenu chargé (plus d'indicateur de chargement) avant de vérifier la mise en page et l'accessibilité.
+    await expect(page.locator('main .loading')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+    await expectAccessible(page);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('la page de connexion est accessible', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+  await expectAccessible(page);
+  await expectNoHorizontalScroll(page);
+});
+
+test('aucune requête vers un autre site qu’AniList', async ({ page }) => {
+  const hosts = new Set<string>();
+  page.on('request', (r) => hosts.add(new URL(r.url()).host));
+  await start(page);
+  for (const [p, ready] of [
+    ['/explorer', '.media-card'],
+    ['/anime/813', '.char-card'],
+    ['/duels', '#board-title'],
+    ['/famille', '.member-card'],
+  ]) {
+    await open(page, p);
+    await expect(page.locator(ready).first()).toBeVisible();
+  }
+  const allowed = ['127.0.0.1:4183', 'graphql.anilist.co', 's4.anilist.co'];
+  expect([...hosts].filter((h) => !allowed.includes(h))).toEqual([]);
+  expect(hosts.has('graphql.anilist.co')).toBe(true);
+});
+
+test('la navigation principale signale la page active', async ({ page, isMobile }) => {
+  await start(page);
+  const nav = page.getByRole('navigation', { name: 'Navigation principale' });
+  for (const [label, title] of [
+    ['Explorer', 'Explorer'],
+    ['Mes tops', 'Mes tops'],
+    ['Ma liste', 'Ma liste'],
+    ['Duels', 'Duels'],
+  ]) {
+    await nav.getByRole('link', { name: label }).click();
+    await expect(page.locator('main h1')).toHaveText(title);
+    await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+  }
+  if (isMobile) {
+    await page.getByRole('link', { name: 'Famille', exact: true }).click();
+    await expect(page.locator('main h1')).toHaveText('La famille');
+  }
+});

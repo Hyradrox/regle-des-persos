@@ -1,0 +1,145 @@
+/** Structure : barre du haut et onglets en bas (téléphone), barre latérale (ordinateur). */
+import { Suspense, useEffect, useRef } from 'react';
+import { Link, Outlet, useLocation } from 'react-router';
+import { useRegisterSW } from 'virtual:pwa-register/react';
+import { useSession } from '../../backend/context';
+import { Avatar, Loading } from './basics';
+
+const icons = {
+  home: <path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
+  explore: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </>
+  ),
+  tops: <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3" />,
+  list: (
+    <>
+      <path d="M9 6h11M9 12h11M9 18h11" />
+      <path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17" />
+    </>
+  ),
+  duels: (
+    <>
+      <path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2" />
+      <path d="M9.5 6.5 6 10M14.5 6.5 21 3v3l-3.5 3.5" />
+    </>
+  ),
+  family: (
+    <>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+      <circle cx="17.5" cy="9" r="2.5" />
+      <path d="M16 14.2c2.8-.4 5 1.8 5 4.8" />
+    </>
+  ),
+};
+
+type IconName = keyof typeof icons;
+
+const NAV: { to: string; label: string; icon: IconName; match: RegExp; mobile: boolean }[] = [
+  { to: '/', label: 'Accueil', icon: 'home', match: /^\/$/, mobile: true },
+  { to: '/explorer', label: 'Explorer', icon: 'explore', match: /^\/(explorer|anime|manga)/, mobile: true },
+  { to: '/tops', label: 'Mes tops', icon: 'tops', match: /^\/tops/, mobile: true },
+  { to: '/liste', label: 'Ma liste', icon: 'list', match: /^\/liste/, mobile: true },
+  { to: '/duels', label: 'Duels', icon: 'duels', match: /^\/duels/, mobile: true },
+  { to: '/famille', label: 'Famille', icon: 'family', match: /^\/(famille|membre)/, mobile: false },
+];
+
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {icons[name]}
+    </svg>
+  );
+}
+
+function UpdateBanner() {
+  const {
+    needRefresh: [needRefresh],
+    updateServiceWorker,
+  } = useRegisterSW({ immediate: true });
+  if (!needRefresh) return null;
+  return (
+    <div className="update-banner" role="status">
+      <span>Une nouvelle version est disponible.</span>
+      <button className="btn btn-primary btn-sm" type="button" onClick={() => updateServiceWorker(true)}>
+        Mettre à jour
+      </button>
+    </div>
+  );
+}
+
+export function Layout() {
+  const { self, backend } = useSession();
+  const location = useLocation();
+  const first = useRef(true);
+
+  // Après une navigation : haut de page et focus sur le titre (clavier, lecteurs d'écran).
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return undefined;
+    }
+    window.scrollTo(0, 0);
+    const id = window.setTimeout(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }), 60);
+    return () => window.clearTimeout(id);
+  }, [location.pathname]);
+
+  const skip = (e: React.MouseEvent) => {
+    e.preventDefault();
+    document.getElementById('main')?.focus();
+  };
+
+  return (
+    <div className="app">
+      <a className="skip-link" href="#main" onClick={skip}>
+        Aller au contenu
+      </a>
+      <header className="topbar">
+        <Link className="brand" to="/">
+          <img src="./icons/icon.svg" alt="" width={30} height={30} />
+          <span>Anime en famille</span>
+        </Link>
+        <div className="topbar-actions">
+          <Link className="icon-link" to="/famille" aria-label="Famille" aria-current={/^\/(famille|membre)/.test(location.pathname) ? 'page' : undefined}>
+            <Icon name="family" />
+          </Link>
+          <Link className="icon-link" to="/profil" aria-label="Mon profil" aria-current={location.pathname === '/profil' ? 'page' : undefined}>
+            <Avatar member={self} size={32} />
+          </Link>
+        </div>
+      </header>
+      <nav className="tabbar" aria-label="Navigation principale">
+        <Link className="brand brand-side" to="/">
+          <img src="./icons/icon.svg" alt="" width={34} height={34} />
+          <span>
+            Anime en famille{backend.mode === 'demo' ? <small>Mode démo</small> : null}
+          </span>
+        </Link>
+        {NAV.map((item) => (
+          <Link key={item.to} to={item.to} className={item.mobile ? undefined : 'nav-desktop'} aria-current={item.match.test(location.pathname) ? 'page' : undefined}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+          </Link>
+        ))}
+        <Link to="/profil" className="nav-desktop nav-profile" aria-current={location.pathname === '/profil' ? 'page' : undefined}>
+          <Avatar member={self} size={28} />
+          <span>{self?.displayName ?? 'Mon profil'}</span>
+        </Link>
+      </nav>
+      <main id="main" tabIndex={-1}>
+        {backend.mode === 'demo' ? (
+          <p className="demo-banner">
+            <strong>Mode démo</strong> : famille fictive, données gardées dans ce navigateur. Configurez Supabase pour jouer en vrai (voir le guide).
+          </p>
+        ) : null}
+        <Suspense fallback={<Loading />}>
+          <Outlet />
+        </Suspense>
+      </main>
+      <UpdateBanner />
+    </div>
+  );
+}

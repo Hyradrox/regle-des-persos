@@ -1,0 +1,58 @@
+/** AniList simulé : quelques œuvres et personnages fixes, images remplacées par un pixel. */
+import type { Page, Route } from '@playwright/test';
+
+const IMG = (path: string) => `https://s4.anilist.co/file/anilistcdn/${path}`;
+
+export const ANIME = [
+  { id: 813, type: 'ANIME', title: { romaji: 'Dragon Ball Z', english: null, native: 'ドラゴンボールZ' }, coverImage: { large: IMG('media/anime/cover/medium/bx813.png') }, format: 'TV', startDate: { year: 1989 }, genres: ['Action', 'Adventure', 'Comedy'], averageScore: 81 },
+  { id: 21, type: 'ANIME', title: { romaji: 'ONE PIECE', english: 'ONE PIECE', native: 'ONE PIECE' }, coverImage: { large: IMG('media/anime/cover/medium/bx21.png') }, format: 'TV', startDate: { year: 1999 }, genres: ['Action', 'Adventure', 'Comedy'], averageScore: 88 },
+  { id: 16498, type: 'ANIME', title: { romaji: 'Shingeki no Kyojin', english: 'Attack on Titan', native: '進撃の巨人' }, coverImage: { large: IMG('media/anime/cover/medium/bx16498.png') }, format: 'TV', startDate: { year: 2013 }, genres: ['Action', 'Drama'], averageScore: 85 },
+];
+
+export const MANGA = [
+  { id: 30002, type: 'MANGA', title: { romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク' }, coverImage: { large: IMG('media/manga/cover/medium/bx30002.png') }, format: 'MANGA', startDate: { year: 1989 }, genres: ['Action', 'Drama'], averageScore: 93 },
+];
+
+export const CHARACTERS: Record<number, { id: number; name: string; role: string }[]> = {
+  813: [
+    { id: 246, name: 'Gokuu Son', role: 'MAIN' },
+    { id: 913, name: 'Vegeta', role: 'MAIN' },
+    { id: 2093, name: 'Gohan Son', role: 'MAIN' },
+    { id: 2094, name: 'Piccolo', role: 'MAIN' },
+  ],
+  21: [
+    { id: 40, name: 'Luffy Monkey D.', role: 'MAIN' },
+    { id: 62, name: 'Zoro Roronoa', role: 'MAIN' },
+  ],
+};
+
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+const json = (route: Route, body: unknown) =>
+  route.fulfill({ status: 200, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'X-RateLimit-Remaining': '29' }, body: JSON.stringify(body) });
+
+/** Branche les fausses réponses. Renvoie le compteur de requêtes (cache vérifiable). */
+export async function mockAniList(page: Page): Promise<{ requests: number }> {
+  const stats = { requests: 0 };
+  await page.route('https://s4.anilist.co/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await page.route('https://graphql.anilist.co/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST' } });
+    stats.requests += 1;
+    const { query, variables } = route.request().postDataJSON() as { query: string; variables: Record<string, unknown> };
+    if (query.includes('Page(')) {
+      const pool = variables.type === 'MANGA' ? MANGA : ANIME;
+      const s = String(variables.search ?? '').toLowerCase();
+      const g = variables.genre as string | undefined;
+      const media = pool.filter((m) => (!s || `${m.title.romaji} ${m.title.english ?? ''}`.toLowerCase().includes(s)) && (!g || m.genres.includes(g)));
+      return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: 1 }, media } } });
+    }
+    const id = Number(variables.id);
+    const m = [...ANIME, ...MANGA].find((x) => x.id === id);
+    if (query.includes('characters(')) {
+      const edges = (CHARACTERS[id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } }));
+      return json(route, { data: { Media: m ? { characters: { pageInfo: { hasNextPage: false, currentPage: 1 }, edges } } : null } });
+    }
+    if (!m) return route.fulfill({ status: 404, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ data: { Media: null }, errors: [{ message: 'Not Found.', status: 404 }] }) });
+    return json(route, { data: { Media: { ...m, bannerImage: null, description: 'Goku protects the Earth.<br>A <i>classic</i>.', episodes: m.type === 'ANIME' ? 291 : null, chapters: m.type === 'MANGA' ? 380 : null, status: 'FINISHED' } } });
+  });
+  return stats;
+}

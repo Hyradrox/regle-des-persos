@@ -1,0 +1,214 @@
+/**
+ * Même partie jouée contre la base (supabase/schema.sql dans PGlite) et contre le mode démo :
+ * les deux doivent appliquer exactement les mêmes règles et renvoyer les mêmes codes d'erreur.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { DEMO_MEMBERS, DemoBackend, memoryStore } from '../src/backend/demo';
+import { GAME_IDS } from '../src/domain/games';
+import { createDb, type TestDb } from './helpers/pg';
+
+type Who = 'A' | 'B' | 'C';
+const COVER = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/1.png';
+const IMG = 'https://s4.anilist.co/file/anilistcdn/character/large/1.png';
+
+interface Api {
+  topSize(anime: number, size: number): Promise<unknown>;
+  claim(anime: number, character: number, rank?: number | null): Promise<unknown>;
+  release(character: number): Promise<unknown>;
+  move(character: number, rank: number | null): Promise<unknown>;
+  duel(opponent: Who, mine: number, theirs: number): Promise<string>;
+  respond(duel: string, accept: boolean): Promise<unknown>;
+  cancel(duel: string): Promise<unknown>;
+  report(duel: string, winner: Who): Promise<unknown>;
+  confirm(duel: string, agree: boolean): Promise<unknown>;
+  ranking(key: string, ids: [number, 'ANIME' | 'MANGA'][]): Promise<unknown>;
+}
+
+interface Engine {
+  as(who: Who): Api;
+  /** Propriétaire, place et origine d'un personnage (null : libre). */
+  claimOf(character: number): Promise<{ owner: Who; rank: number | null; via: string } | null>;
+  duelStatus(id: string): Promise<{ status: string; game: string | null }>;
+  close(): Promise<void>;
+}
+
+const media = (ids: [number, 'ANIME' | 'MANGA'][]) => ids.map(([id, type]) => ({ id, type, title: `Œuvre ${id}`, image: COVER }));
+
+async function sqlEngine(): Promise<Engine> {
+  const ids: Record<Who, string> = {
+    A: '0a0a0a0a-0000-4000-8000-00000000000a',
+    B: '0b0b0b0b-0000-4000-8000-00000000000b',
+    C: '0c0c0c0c-0000-4000-8000-00000000000c',
+  };
+  const db: TestDb = await createDb([
+    [ids.A, 'a@x.fr'],
+    [ids.B, 'b@x.fr'],
+    [ids.C, 'c@x.fr'],
+  ]);
+  const whoOf = (id: string) => (Object.keys(ids) as Who[]).find((k) => ids[k] === id) as Who;
+  return {
+    as(who) {
+      const u = ids[who];
+      return {
+        topSize: (anime, size) => db.rpc(u, 'set_top_size', [anime, `Anime ${anime}`, COVER, size]),
+        claim: (anime, ch, rank = null) => db.rpc(u, 'claim_character', [anime, `Anime ${anime}`, COVER, ch, `Perso ${ch}`, IMG, rank]),
+        release: (ch) => db.rpc(u, 'release_character', [ch]),
+        move: (ch, rank) => db.rpc(u, 'move_character', [ch, rank]),
+        duel: (opp, mine, theirs) => db.rpc<string>(u, 'create_duel', [ids[opp], mine, theirs]),
+        respond: (d, ok) => db.rpc(u, 'respond_duel', [d, ok]),
+        cancel: (d) => db.rpc(u, 'cancel_duel', [d]),
+        report: (d, w) => db.rpc(u, 'report_duel', [d, ids[w]]),
+        confirm: (d, ok) => db.rpc(u, 'confirm_duel', [d, ok]),
+        ranking: (key, list) => db.rpc(u, 'set_ranking', [key, JSON.stringify(media(list))]),
+      };
+    },
+    async claimOf(ch) {
+      const { rows } = await db.as(ids.A, (tx) => tx.query<{ owner_id: string; rank: number | null; acquired_via: string }>('select owner_id, rank, acquired_via from public.claims where character_id = $1', [ch]));
+      return rows[0] ? { owner: whoOf(rows[0].owner_id), rank: rows[0].rank, via: rows[0].acquired_via } : null;
+    },
+    async duelStatus(id) {
+      const { rows } = await db.as(ids.A, (tx) => tx.query<{ status: string; game: string | null }>('select status, game from public.duels where id = $1', [id]));
+      return rows[0];
+    },
+    close: () => db.pg.close(),
+  };
+}
+
+function demoEngine(): Engine {
+  const backend = new DemoBackend(memoryStore());
+  const people: Record<Who, (typeof DEMO_MEMBERS)[number]> = { A: DEMO_MEMBERS[0], B: DEMO_MEMBERS[1], C: DEMO_MEMBERS[2] };
+  const whoOf = (id: string) => (Object.keys(people) as Who[]).find((k) => people[k].id === id) as Who;
+  const anime = (id: number) => ({ id, type: 'ANIME' as const, title: `Anime ${id}`, image: COVER });
+  const act = async <T>(who: Who, fn: () => Promise<T>) => {
+    await backend.signIn(people[who].email);
+    return fn();
+  };
+  return {
+    as(who) {
+      return {
+        topSize: (a, size) => act(who, () => backend.setTopSize(anime(a), size as 1 | 3 | 5)),
+        claim: (a, ch, rank = null) => act(who, () => backend.claimCharacter(anime(a), { id: ch, name: `Perso ${ch}`, image: IMG }, rank)),
+        release: (ch) => act(who, () => backend.releaseCharacter(ch)),
+        move: (ch, rank) => act(who, () => backend.moveCharacter(ch, rank)),
+        duel: (opp, mine, theirs) => act(who, () => backend.createDuel({ opponentId: people[opp].id, myCharacterId: mine, theirCharacterId: theirs })),
+        respond: (d, ok) => act(who, () => backend.respondDuel(d, ok)),
+        cancel: (d) => act(who, () => backend.cancelDuel(d)),
+        report: (d, w) => act(who, () => backend.reportDuel(d, people[w].id)),
+        confirm: (d, ok) => act(who, () => backend.confirmDuel(d, ok)),
+        ranking: (key, list) => act(who, () => backend.setRanking(key as never, media(list))),
+      };
+    },
+    async claimOf(ch) {
+      const [c] = await backend.claimsForCharacters([ch]);
+      return c ? { owner: whoOf(c.ownerId), rank: c.rank, via: c.acquiredVia } : null;
+    },
+    async duelStatus(id) {
+      const d = (await backend.listDuels()).find((x) => x.id === id);
+      return { status: d?.status ?? '', game: d?.game ?? null };
+    },
+    close: async () => undefined,
+  };
+}
+
+for (const [name, make] of [
+  ['base PostgreSQL', sqlEngine],
+  ['mode démo', async () => demoEngine()],
+] as const) {
+  describe(`règles du jeu : ${name}`, () => {
+    let e: Engine;
+    afterAll(async () => e?.close());
+
+    it('tops de personnages', async () => {
+      e = await make();
+      const A = e.as('A');
+      const B = e.as('B');
+      await expect(A.claim(100, 1001)).rejects.toThrow('top_absent');
+      await expect(A.topSize(100, 2)).rejects.toThrow('rang_invalide');
+      await A.topSize(100, 3);
+      await A.claim(100, 1001);
+      await A.claim(100, 1002);
+      await A.claim(100, 1003, 3);
+      await expect(A.claim(100, 1004)).rejects.toThrow('top_plein');
+      await expect(A.claim(100, 1001)).rejects.toThrow('deja_a_vous');
+      await B.topSize(100, 5);
+      await expect(B.claim(100, 1001)).rejects.toThrow('deja_pris');
+      await B.claim(100, 1005);
+      await expect(B.claim(100, 1006, 1)).rejects.toThrow('rang_occupe');
+      await expect(B.claim(100, 1006, 6)).rejects.toThrow('rang_invalide');
+      expect(await e.claimOf(1005)).toEqual({ owner: 'B', rank: 1, via: 'choix' });
+
+      await A.move(1003, 1);
+      expect([(await e.claimOf(1001))?.rank, (await e.claimOf(1003))?.rank]).toEqual([3, 1]);
+      await expect(A.move(1003, null)).rejects.toThrow('reserve_seulement_duel');
+      await expect(B.move(1003, 2)).rejects.toThrow('pas_proprietaire');
+
+      await A.topSize(100, 1);
+      expect(await e.claimOf(1001)).toBeNull();
+      expect(await e.claimOf(1003)).toEqual({ owner: 'A', rank: 1, via: 'choix' });
+      await expect(B.release(1003)).rejects.toThrow('pas_proprietaire');
+    });
+
+    it('duel complet : le gagnant prend le personnage du perdant', async () => {
+      const A = e.as('A');
+      const B = e.as('B');
+      const C = e.as('C');
+      await expect(A.duel('A', 1003, 1005)).rejects.toThrow('adversaire_invalide');
+      await expect(A.duel('B', 1005, 1003)).rejects.toThrow('pas_proprietaire');
+      await expect(A.duel('C', 1003, 1005)).rejects.toThrow('etat_invalide');
+      const d = await A.duel('B', 1003, 1005);
+      await expect(A.release(1003)).rejects.toThrow('en_jeu');
+      await expect(B.duel('A', 1005, 1003)).rejects.toThrow('en_jeu');
+      await expect(A.respond(d, true)).rejects.toThrow('action_interdite');
+      await expect(C.cancel(d)).rejects.toThrow('action_interdite');
+      await B.respond(d, true);
+      const s = await e.duelStatus(d);
+      expect(s.status).toBe('en_cours');
+      expect(GAME_IDS).toContain(s.game);
+      await expect(B.respond(d, true)).rejects.toThrow('etat_invalide');
+      await expect(A.report(d, 'C')).rejects.toThrow('gagnant_invalide');
+      await A.report(d, 'A');
+      await expect(A.confirm(d, true)).rejects.toThrow('action_interdite');
+      await B.confirm(d, false); // contesté : on rejoue
+      expect((await e.duelStatus(d)).status).toBe('en_cours');
+      await B.report(d, 'A');
+      await A.confirm(d, true);
+      expect((await e.duelStatus(d)).status).toBe('termine');
+      // Top 1 de A déjà occupé : le personnage gagné va en réserve.
+      expect(await e.claimOf(1005)).toEqual({ owner: 'A', rank: null, via: 'duel' });
+      await expect(A.move(1005, 1)).rejects.toThrow('rang_occupe');
+      await A.topSize(100, 3);
+      await A.move(1005, 2);
+      expect(await e.claimOf(1005)).toEqual({ owner: 'A', rank: 2, via: 'duel' });
+      // Réduire le top : le personnage gagné en duel repasse en réserve au lieu d'être perdu.
+      await A.topSize(100, 1);
+      expect(await e.claimOf(1005)).toEqual({ owner: 'A', rank: null, via: 'duel' });
+    });
+
+    it('annuler, refuser', async () => {
+      const A = e.as('A');
+      const B = e.as('B');
+      await B.claim(100, 1006);
+      const d1 = await B.duel('A', 1006, 1003);
+      await expect(A.cancel(d1)).rejects.toThrow('action_interdite');
+      await B.cancel(d1);
+      expect((await e.duelStatus(d1)).status).toBe('annule');
+      const d2 = await B.duel('A', 1006, 1003);
+      await A.respond(d2, false);
+      expect((await e.duelStatus(d2)).status).toBe('refuse');
+      await B.release(1006);
+    });
+
+    it('listes Top 10', async () => {
+      const A = e.as('A');
+      await A.ranking('anime', [
+        [1, 'ANIME'],
+        [2, 'ANIME'],
+      ]);
+      await expect(A.ranking('anime', [[3, 'MANGA']])).rejects.toThrow('type_invalide');
+      await expect(A.ranking('all', [[1, 'ANIME'], [1, 'ANIME']])).rejects.toThrow('doublon');
+      await expect(A.ranking('all', Array.from({ length: 11 }, (_, i) => [i + 1, 'ANIME'] as [number, 'ANIME']))).rejects.toThrow('trop_d_elements');
+      await expect(A.ranking('genre:Inconnu', [])).rejects.toThrow('liste_invalide');
+      await A.ranking('genre:Slice of Life', [[5, 'MANGA']]);
+    });
+  });
+}

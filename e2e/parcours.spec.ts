@@ -1,0 +1,142 @@
+import { expect, test } from '@playwright/test';
+import { GAMES } from '../src/domain/games';
+import { expectAccessible, open, start, switchTo } from './helpers';
+
+test('top personnages : un personnage choisi n’est plus disponible pour les autres', async ({ page }) => {
+  const stats = await start(page, 'Alex');
+  await page.getByPlaceholder(/Chercher un anime/).fill('dragon');
+  await page.getByRole('button', { name: 'Chercher' }).click();
+  await page.getByRole('link', { name: 'Dragon Ball Z' }).click();
+  await expect(page.locator('main h1')).toHaveText('Dragon Ball Z');
+
+  await expect(page.getByRole('button', { name: /Choisissez un top Gokuu Son/ })).toBeDisabled();
+  await page.locator('label[for="top-3"]').click();
+  await expect(page.getByText('Top 3 pour Dragon Ball Z.')).toBeVisible();
+  await page.getByRole('button', { name: 'Prendre (n°1) Gokuu Son' }).click();
+  await expect(page.getByText('Gokuu Son est à vous !')).toBeVisible();
+  await page.getByRole('button', { name: 'Prendre (n°2) Vegeta' }).click();
+  await expect(page.locator('.slot').nth(1)).toContainText('Vegeta');
+  // Monter Vegeta en n°1.
+  await page.getByRole('button', { name: 'Monter Vegeta' }).click();
+  await expect(page.locator('.slot').first()).toContainText('Vegeta');
+  await expectAccessible(page);
+
+  await switchTo(page, 'Sam');
+  await open(page, '/anime/813');
+  const goku = page.locator('.char-card', { hasText: 'Gokuu Son' });
+  await expect(goku).toContainText('Pris par Alex');
+  await expect(goku.getByRole('link', { name: /Le défier/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Les tops de la famille' })).toContainText('Vegeta');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Piccolo' }).click();
+  await expect(page.locator('.char-card', { hasText: 'Piccolo' })).toContainText('À vous : n°1');
+  await expect(page.getByRole('button', { name: /Top complet Gohan Son/ })).toBeDisabled();
+  // Données d'AniList en cache : la deuxième visite de l'anime ne refait pas les requêtes.
+  expect(stats.requests).toBeLessThanOrEqual(4);
+});
+
+test('duel complet : la roue tire un jeu, le gagnant prend le personnage du perdant', async ({ page }) => {
+  await start(page, 'Alex');
+  await open(page, '/anime/813');
+  await page.locator('label[for="top-3"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Gokuu Son' }).click();
+  await expect(page.locator('.slot').first()).toContainText('Gokuu Son');
+
+  await switchTo(page, 'Sam');
+  await open(page, '/anime/813');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Vegeta' }).click();
+  await expect(page.locator('.slot').first()).toContainText('Vegeta');
+  // Sam veut Goku : il le défie depuis la fiche du personnage.
+  await page.locator('.char-card', { hasText: 'Gokuu Son' }).getByRole('link', { name: /Le défier/ }).click();
+  await expect(page.locator('main h1')).toHaveText('Lancer un défi');
+  await expect(page.getByLabel('1. Adversaire')).toHaveValue('demo-0001-alex');
+  await page.locator('label[for="mise-913"]').click();
+  await expect(page.locator('#cible-246')).toBeChecked();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Envoyer le défi' }).click();
+  await expect(page.locator('main h1')).toHaveText('Duel : Sam contre Alex');
+  await expect(page.getByText('En attente de la réponse de Alex.')).toBeVisible();
+
+  await switchTo(page, 'Alex');
+  await expect(page.getByRole('region', { name: 'À vous de jouer' })).toContainText('vous défie');
+  await page.getByRole('region', { name: 'À vous de jouer' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Accepter et lancer la roue' }).click();
+  const caption = page.locator('.wheel figcaption');
+  await expect(caption).toContainText(new RegExp(GAMES.map((g) => g.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')));
+  await expect(page.getByText(/Jouez une partie de/)).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Sam a gagné' }).click();
+  await expect(page.getByText('Vous avez déclaré que Sam a gagné.')).toBeVisible();
+
+  await switchTo(page, 'Sam');
+  await open(page, '/duels');
+  await page.getByRole('region', { name: 'À vous de jouer' }).getByRole('link').first().click();
+  await expect(page.getByText(/dit que Sam a gagné/)).toBeVisible();
+  await page.getByRole('button', { name: 'Oui, Sam a gagné' }).click();
+  await expect(page.getByText(/a gagné.*et récupère/)).toContainText('Gokuu Son');
+
+  // Goku est maintenant à Sam (son top 1 est pris par Vegeta : Goku attend en réserve).
+  await open(page, '/tops');
+  await expect(page.locator('.reserve')).toContainText('Gokuu Son');
+  await open(page, '/anime/813');
+  await page.locator('label[for="top-3"]').click();
+  await page.getByRole('button', { name: 'Placer n°2' }).click();
+  await expect(page.locator('.slot').nth(1)).toContainText('Gokuu Son');
+  await open(page, '/duels');
+  await expect(page.getByRole('region', { name: 'Classement' })).toContainText('1 victoire');
+});
+
+test('tops 10 : ajouter, classer, retirer ; liste vu / lu', async ({ page }) => {
+  await start(page, 'Charlie');
+  await open(page, '/tops?onglet=top10');
+  const picker = page.getByRole('region', { name: /Ajouter \(place n°1\)/ });
+  await picker.getByRole('searchbox').fill('one piece');
+  await picker.getByRole('button', { name: 'Ajouter ONE PIECE' }).click();
+  await page.getByRole('searchbox').fill('attack');
+  await page.getByRole('button', { name: 'Ajouter Attack on Titan' }).click();
+  await expect(page.locator('.ranking li')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Monter Attack on Titan' }).click();
+  await expect(page.locator('.ranking li').first()).toContainText('Attack on Titan');
+  await page.getByRole('button', { name: 'Retirer ONE PIECE' }).click();
+  await expect(page.locator('.ranking li')).toHaveCount(1);
+
+  // Top 10 manga : un anime n'y est pas proposé, un manga oui.
+  await page.getByRole('button', { name: /Top 10 manga/ }).click();
+  await page.getByRole('searchbox').fill('berserk');
+  await page.getByRole('button', { name: 'Ajouter Berserk' }).click();
+  await expect(page.locator('.ranking li')).toContainText('Berserk');
+
+  // Depuis la fiche d'un manga : ma liste (lu, note) et Top 10 tout confondu.
+  await open(page, '/manga/30002');
+  await page.getByLabel('Statut').selectOption('termine');
+  await expect(page.getByText('Ajouté à votre liste.')).toBeVisible();
+  await page.getByLabel('Ma note').selectOption('10');
+  await page.getByLabel('Ajouter à').selectOption('all');
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(page.getByText('Ajouté à votre Top 10 tout confondu (n°1).')).toBeVisible();
+
+  await open(page, '/liste');
+  await expect(page.locator('main .page-subtitle')).toHaveText('0 anime vu, 1 manga lu');
+  await expect(page.locator('.library')).toContainText('Berserk');
+  await expectAccessible(page);
+
+  // La famille voit les listes de Charlie.
+  await open(page, '/membre/demo-0003-charlie?onglet=top10');
+  await expect(page.getByRole('heading', { name: 'Top 10 tout confondu' })).toBeVisible();
+});
+
+test('profil : pseudo et avatar visibles par la famille', async ({ page }) => {
+  await start(page, 'Robin');
+  await open(page, '/anime/21');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Luffy Monkey D.' }).click();
+  await open(page, '/profil');
+  await page.getByLabel('Nom affiché pour la famille').fill('Robin le pirate');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByText('Pseudo enregistré.')).toBeVisible();
+  await page.getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await expect(page.getByRole('button', { name: /Luffy Monkey D\./ })).toHaveAttribute('aria-pressed', 'true');
+  await open(page, '/famille');
+  await expect(page.locator('.member-card', { hasText: 'Robin le pirate' })).toContainText('1 personnage');
+});

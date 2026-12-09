@@ -1,0 +1,85 @@
+/** Page d'un membre : ses personnages, ses tops 10, sa liste (lecture seule). */
+import { Link, useParams, useSearchParams } from 'react-router';
+import { useSession } from '../backend/context';
+import { rankingLabel } from '../domain/rules';
+import type { RankingKey } from '../types';
+import { Avatar, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
+import { useData } from '../ui/useData';
+import { LibraryFilters, LibraryList, librarySummary, useLibraryFilters } from './Library';
+import { CharacterTops, RankingView } from './Tops';
+
+export default function MemberPage() {
+  const { id = '' } = useParams();
+  const [params] = useSearchParams();
+  const { backend, me, memberById } = useSession();
+  const member = memberById.get(id);
+  const tab = (['persos', 'top10', 'liste'] as const).find((t) => t === params.get('onglet')) ?? 'persos';
+  const { type, status } = useLibraryFilters();
+  const data = useData(
+    async () => {
+      const [claims, tops, rankings, library] = await Promise.all([backend.claimsOf(id), backend.topsOf(id), backend.rankingsOf(id), backend.libraryOf(id)]);
+      return { claims, tops, rankings, library };
+    },
+    [backend, id],
+  );
+
+  if (!member) {
+    return (
+      <>
+        <PageHeader title="Membre introuvable" />
+        <Link to="/famille">Retour à la famille</Link>
+      </>
+    );
+  }
+  const lists = data.data ? (Object.entries(data.data.rankings) as [RankingKey, NonNullable<(typeof data.data.rankings)[RankingKey]>][]).filter(([, l]) => l.length) : [];
+  const order = (k: string) => (k === 'anime' ? 0 : k === 'manga' ? 1 : k === 'all' ? 2 : 3);
+
+  return (
+    <>
+      <div className="member-head">
+        <Avatar member={member} size={72} />
+        <PageHeader title={member.id === me.id ? `${member.displayName} (vous)` : member.displayName} subtitle={data.data ? librarySummary(data.data.library) : undefined} />
+      </div>
+      {member.id !== me.id ? (
+        <p>
+          <Link className="btn btn-secondary btn-sm" to={`/duels/nouveau?adversaire=${member.id}`}>
+            Défier {member.displayName}
+          </Link>
+        </p>
+      ) : null}
+      <Tabs
+        label="Sections"
+        items={[
+          { to: `/membre/${id}`, label: 'Personnages', current: tab === 'persos', count: data.data?.claims.length },
+          { to: `/membre/${id}?onglet=top10`, label: 'Tops 10', current: tab === 'top10', count: lists.length },
+          { to: `/membre/${id}?onglet=liste`, label: 'Liste', current: tab === 'liste', count: data.data?.library.length },
+        ]}
+      />
+      {data.error ? (
+        <ErrorBox error={data.error} onRetry={data.reload} />
+      ) : !data.data ? (
+        <Loading />
+      ) : tab === 'persos' ? (
+        <CharacterTops claims={data.data.claims} tops={data.data.tops} editable={false} />
+      ) : tab === 'top10' ? (
+        lists.length ? (
+          lists
+            .sort((x, y) => order(x[0]) - order(y[0]) || x[0].localeCompare(y[0]))
+            .map(([k, l]) => (
+              <section key={k} aria-labelledby={`l-${k}`}>
+                <h2 id={`l-${k}`}>{rankingLabel(k)}</h2>
+                <RankingView entries={l} />
+              </section>
+            ))
+        ) : (
+          <p className="muted">Aucune liste Top 10 pour l’instant.</p>
+        )
+      ) : (
+        <>
+          <LibraryFilters entries={data.data.library} />
+          <LibraryList entries={data.data.library.filter((e) => (!type || e.type === type) && (!status || e.status === status))} editable={false} />
+        </>
+      )}
+    </>
+  );
+}
