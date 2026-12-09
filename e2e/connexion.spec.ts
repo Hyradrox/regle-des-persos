@@ -1,0 +1,109 @@
+/**
+ * Mode connecté (version construite avec .env.e2e-auth) : Supabase est simulé ici en interceptant
+ * les appels réseau. Vérifie la connexion, l'absence de boucle de rechargement, l'appel des
+ * fonctions de la base et la déconnexion.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { mockAniList } from './anilist-mock';
+import { expectAccessible } from './helpers';
+
+const API = 'http://127.0.0.1:54321';
+const USER_ID = '5e5e5e5e-0000-4000-8000-000000000001';
+const EMAIL = 'lea@example.org';
+const PASSWORD = 'une-phrase-de-passe-solide';
+
+const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+
+function session() {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    access_token: `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: USER_ID, email: EMAIL, role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 })}.signature-factice`,
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: now + 3600,
+    refresh_token: 'jeton-factice',
+    user: { id: USER_ID, aud: 'authenticated', role: 'authenticated', email: EMAIL, app_metadata: { provider: 'email' }, user_metadata: {}, identities: [], created_at: new Date().toISOString() },
+  };
+}
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
+
+interface Calls {
+  count: Record<string, number>;
+  rpc: { name: string; body: Record<string, unknown> }[];
+}
+
+async function mockSupabase(page: Page): Promise<Calls> {
+  const calls: Calls = { count: {}, rpc: [] };
+  await page.route(`${API}/**`, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const key = `${req.method()} ${url.pathname}`;
+    calls.count[key] = (calls.count[key] ?? 0) + 1;
+    const json = (status: number, body: unknown) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+    if (url.pathname === '/auth/v1/token') {
+      const body = req.postDataJSON() as { email: string; password: string };
+      return body.email === EMAIL && body.password === PASSWORD ? json(200, session()) : json(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
+    }
+    if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: CORS });
+    if (url.pathname === '/auth/v1/user') return json(200, session().user);
+    if (url.pathname.startsWith('/rest/v1/rpc/')) {
+      calls.rpc.push({ name: url.pathname.slice('/rest/v1/rpc/'.length), body: req.postDataJSON() as Record<string, unknown> });
+      return route.fulfill({ status: 204, headers: CORS });
+    }
+    if (url.pathname === '/rest/v1/profiles') return json(200, [{ id: USER_ID, display_name: 'lea', avatar_url: null }]);
+    if (url.pathname.startsWith('/rest/v1/')) return json(200, []);
+    return json(404, { message: 'non simulé' });
+  });
+  return calls;
+}
+
+async function login(page: Page, password = PASSWORD) {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+  await page.getByLabel('Adresse e-mail').fill(EMAIL);
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+}
+
+test('page de connexion sans mode démo ; mauvais mot de passe refusé', async ({ page }) => {
+  await mockSupabase(page);
+  await page.goto('./');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+  await expect(page.getByText('Mode démo')).toHaveCount(0);
+  await expectAccessible(page);
+  await login(page, 'mauvais-mot-de-passe');
+  await expect(page.getByRole('alert')).toHaveText('Adresse e-mail ou mot de passe incorrect.');
+});
+
+test('connexion : l’accueil s’affiche, sans boucle de rechargement', async ({ page }) => {
+  const calls = await mockSupabase(page);
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await expect(page.getByText('Mode démo')).toHaveCount(0);
+  // Régression : l'application ne doit pas recharger la session en boucle.
+  await page.waitForTimeout(3000);
+  expect(calls.count['GET /rest/v1/profiles'] ?? 0).toBeLessThanOrEqual(4);
+  await expectAccessible(page);
+});
+
+test('choisir un top et un personnage appelle les fonctions de la base, puis déconnexion', async ({ page }) => {
+  const calls = await mockSupabase(page);
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await page.goto('./#/anime/813');
+  await expect(page.locator('main h1')).toHaveText('Dragon Ball Z');
+  await page.locator('label[for="top-3"]').click();
+  await expect.poll(() => calls.rpc.find((c) => c.name === 'set_top_size')?.body).toMatchObject({ p_anime_id: 813, p_anime_title: 'Dragon Ball Z', p_size: 3 });
+
+  await page.goto('./#/profil');
+  await page.getByRole('button', { name: 'Se déconnecter' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+  expect(calls.count['POST /auth/v1/logout']).toBe(1);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+});

@@ -144,6 +144,9 @@ export class SupabaseBackend implements Backend {
   onAuthChange(cb: () => void): () => void {
     const { data } = this.client.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') this.userId = null;
+      // Seules la connexion et la déconnexion changent l'écran. INITIAL_SESSION (envoyé à chaque
+      // abonnement) et TOKEN_REFRESHED (toutes les heures) sont ignorés.
+      if (event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
       // Pas d'appel à Supabase dans ce rappel (recommandation de la bibliothèque).
       setTimeout(cb, 0);
     });

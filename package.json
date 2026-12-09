@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:e2e": "vite build --mode e2e --outDir dist-e2e",
-    "test:e2e": "npm run build:e2e && playwright test",
+    "build:e2e-auth": "vite build --mode e2e-auth --outDir dist-e2e-auth",
+    "test:e2e": "npm run build:e2e && npm run build:e2e-auth && playwright test",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build && npm run test:e2e"
   },
   "dependencies": {

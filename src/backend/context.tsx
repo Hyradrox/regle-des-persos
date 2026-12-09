@@ -65,13 +65,28 @@ export function useSessionState(): [SessionState, () => void] {
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
+  // Abonnement aux connexions et déconnexions : une seule fois. (Le refaire à chaque rechargement
+  // créait une boucle : Supabase signale la session à chaque nouvel abonnement.)
   useEffect(() => {
     let alive = true;
     let off: (() => void) | undefined;
+    getBackend().then(
+      (backend) => {
+        if (alive) off = backend.onAuthChange(() => setTick((t) => t + 1));
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
     (async () => {
       try {
         const backend = await getBackend();
-        off = backend.onAuthChange(() => alive && setTick((t) => t + 1));
         const me = await backend.currentUser();
         if (!alive) return;
         if (!me) {
@@ -87,7 +102,6 @@ export function useSessionState(): [SessionState, () => void] {
     })();
     return () => {
       alive = false;
-      off?.();
     };
   }, [tick]);
 

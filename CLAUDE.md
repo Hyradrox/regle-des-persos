@@ -15,6 +15,7 @@ Vite 8, React 19, TypeScript 6 strict, React Router 7 (routage `#/…`, GitHub P
 - **Les règles du jeu vivent dans `supabase/schema.sql`** (fonctions SQL). Toute règle ajoutée ou modifiée l'est aussi dans `src/backend/demo.ts`, avec le même code d'erreur, et dans `tests/contract.test.ts` (la même partie jouée contre les deux).
 - Codes d'erreur courts (`deja_pris`…) traduits dans `src/domain/rules.ts` (`ERROR_MESSAGES`).
 - Les écrans passent par l'interface `Backend` (`src/backend/types.ts`), jamais directement par Supabase.
+- Toute modification de la session ou de l'authentification est vérifiée en mode connecté (`e2e/connexion.spec.ts`, Supabase simulé) : le mode démo ne reproduit pas les événements de Supabase.
 - AniList : toujours `isAdult: false`, appels par `src/anilist/client.ts` (cache et file d'attente), images limitées à `https://s4.anilist.co/`, résumés convertis en texte (jamais `dangerouslySetInnerHTML`).
 - Aucune clé secrète dans le dépôt ; seule la clé publique Supabase est fournie au site.
 - Interface en français, vouvoiement, phrases courtes. Un seul `h1` par écran (`PageHeader`). Mobile d'abord, cibles de 44 px.

@@ -35,7 +35,7 @@ npm run dev          # http://localhost:5173/ (mode démo sans .env.local)
 | `npm run lint` / `npm run typecheck` | ESLint, TypeScript strict |
 | `npm test` | règles du jeu, client AniList (cache, limite de débit), **schéma SQL et sécurité dans un vrai PostgreSQL (PGlite)**, et la même partie jouée contre la base et contre le mode démo |
 | `npm run build` | site dans `dist/` |
-| `npm run test:e2e` | navigateur (format téléphone et ordinateur), AniList simulé : parcours complets dont un duel, accessibilité (axe-core), aucune requête vers un site tiers |
+| `npm run test:e2e` | navigateur (format téléphone et ordinateur), AniList simulé : parcours complets dont un duel, accessibilité (axe-core), aucune requête vers un site tiers ; et le mode connecté avec Supabase simulé (connexion, pas de boucle de rechargement, déconnexion) |
 | `npm run check` | tout, dans l'ordre |
 
 ## Structure
