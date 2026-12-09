@@ -93,7 +93,7 @@ test('tops 10 : ajouter, classer, retirer ; liste vu / lu', async ({ page }) => 
   const picker = page.getByRole('region', { name: /Ajouter \(place n°1\)/ });
   await picker.getByRole('searchbox').fill('one piece');
   await picker.getByRole('button', { name: 'Ajouter ONE PIECE' }).click();
-  await page.getByRole('searchbox').fill('attack');
+  await page.getByRole('region', { name: /Ajouter \(place n°2\)/ }).getByRole('searchbox').fill('attack');
   await page.getByRole('button', { name: 'Ajouter Attack on Titan' }).click();
   await expect(page.locator('.ranking li')).toHaveCount(2);
   await page.getByRole('button', { name: 'Monter Attack on Titan' }).click();
@@ -103,7 +103,10 @@ test('tops 10 : ajouter, classer, retirer ; liste vu / lu', async ({ page }) => 
 
   // Top 10 manga : un anime n'y est pas proposé, un manga oui.
   await page.getByRole('button', { name: /Top 10 manga/ }).click();
-  await page.getByRole('searchbox').fill('berserk');
+  // Attendre que la liste affichée ait changé avant de taper (sinon le texte est saisi dans l'ancienne).
+  await expect(page.getByRole('heading', { level: 2, name: 'Top 10 manga' })).toBeVisible();
+  await expect(page.locator('.ranking li')).toHaveCount(0);
+  await page.getByRole('region', { name: /Ajouter \(place n°1\)/ }).getByRole('searchbox').fill('berserk');
   await page.getByRole('button', { name: 'Ajouter Berserk' }).click();
   await expect(page.locator('.ranking li')).toContainText('Berserk');
 
