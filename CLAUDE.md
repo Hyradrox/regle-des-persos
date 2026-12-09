@@ -1,4 +1,4 @@
-# Anime en famille : consignes pour Claude Code
+# Règle des persos : consignes pour Claude Code
 
 Application familiale : tops de personnages par anime (un personnage = un seul propriétaire), tops 10, liste vu / lu, duels à la roue. Données des œuvres : API publique d'AniList. Données de la famille : Supabase. Voir `README.md` et `docs/DECISIONS.md`.
 

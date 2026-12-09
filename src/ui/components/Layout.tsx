@@ -100,7 +100,7 @@ export function Layout() {
       <header className="topbar">
         <Link className="brand" to="/">
           <img src="./icons/icon.svg" alt="" width={30} height={30} />
-          <span>Anime en famille</span>
+          <span>Règle des persos</span>
         </Link>
         <div className="topbar-actions">
           <Link className="icon-link" to="/famille" aria-label="Famille" aria-current={/^\/(famille|membre)/.test(location.pathname) ? 'page' : undefined}>
@@ -115,7 +115,7 @@ export function Layout() {
         <Link className="brand brand-side" to="/">
           <img src="./icons/icon.svg" alt="" width={34} height={34} />
           <span>
-            Anime en famille{backend.mode === 'demo' ? <small>Mode démo</small> : null}
+            Règle des persos{backend.mode === 'demo' ? <small>Mode démo</small> : null}
           </span>
         </Link>
         {NAV.map((item) => (

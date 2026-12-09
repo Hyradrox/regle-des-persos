@@ -25,7 +25,7 @@ for (const [path, title] of PAGES) {
     await start(page);
     await open(page, path);
     await expect(page.locator('main h1')).toHaveText(title);
-    await expect(page).toHaveTitle(/Anime en famille/);
+    await expect(page).toHaveTitle(/Règle des persos/);
     // Contenu chargé (plus d'indicateur de chargement) avant de vérifier la mise en page et l'accessibilité.
     await expect(page.locator('main .loading')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
@@ -41,7 +41,7 @@ test('la page de connexion est accessible', async ({ page }) => {
   await expectNoHorizontalScroll(page);
 });
 
-test('aucune requête vers un autre site qu’AniList', async ({ page }) => {
+test('aucune requête hors d’AniList, Wikidata et Wikipédia', async ({ page }) => {
   const hosts = new Set<string>();
   page.on('request', (r) => hosts.add(new URL(r.url()).host));
   await start(page);
@@ -54,7 +54,7 @@ test('aucune requête vers un autre site qu’AniList', async ({ page }) => {
     await open(page, p);
     await expect(page.locator(ready).first()).toBeVisible();
   }
-  const allowed = ['127.0.0.1:4183', 'graphql.anilist.co', 's4.anilist.co'];
+  const allowed = ['127.0.0.1:4183', 'graphql.anilist.co', 's4.anilist.co', 'query.wikidata.org', 'fr.wikipedia.org'];
   expect([...hosts].filter((h) => !allowed.includes(h))).toEqual([]);
   expect(hosts.has('graphql.anilist.co')).toBe(true);
 });

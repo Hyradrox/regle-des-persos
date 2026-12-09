@@ -1,4 +1,4 @@
-/* Anime en famille : thème sombre par défaut, clair si l'appareil est en mode clair. Mobile d'abord. */
+/* Règle des persos : thème sombre par défaut, clair si l'appareil est en mode clair. Mobile d'abord. */
 
 :root {
   color-scheme: dark;

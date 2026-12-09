@@ -7,7 +7,7 @@ import type { Member } from '../../types';
 
 export function useDocumentTitle(title: string) {
   useEffect(() => {
-    document.title = `${title} · Anime en famille`;
+    document.title = `${title} · Règle des persos`;
   }, [title]);
 }
 

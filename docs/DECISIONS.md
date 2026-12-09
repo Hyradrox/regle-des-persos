@@ -11,6 +11,15 @@ Parade à la limite : cache (mémoire + navigateur, 6 h à 7 jours selon la requ
 
 Identifiants : ceux d'AniList (œuvres et personnages). Un même personnage a le même identifiant dans toutes ses œuvres : la règle « un seul propriétaire » est donc globale (Goku pris dans *Dragon Ball Z* l'est aussi dans *Dragon Ball Super*).
 
+## Français
+
+AniList n'a ni titres ni résumés en français. Sources gratuites, sans clé, appelables depuis le navigateur :
+
+- **Wikidata** (service SPARQL) : les œuvres y portent leur identifiant AniList (propriétés P8729 anime, P8731 manga), d'où le titre français et l'article Wikipédia, en **une requête par page de résultats** ;
+- **Wikipédia en français** (API REST « summary ») : début de l'article de l'œuvre, ou de l'œuvre d'origine (manga, série, franchise : P144, P179, P8345). Texte sous licence CC BY-SA, source citée.
+
+Les titres français s'affichent après ceux d'AniList (pas d'attente) et sont mis en cache une semaine, même quand rien n'est trouvé. Si Wikidata ne répond pas (erreurs 502 observées), l'anglais reste affiché, sans message d'erreur. Écarté : la traduction automatique des résumés par une API (DeepL, Google Cloud, Azure) : gratuite seulement avec un compte et une clé à cacher côté serveur. À la place, un lien « Traduire avec Google Traduction » n'envoie le texte que si l'utilisateur clique.
+
 ## Base : Supabase, règles dans la base
 
 - Une base partagée est nécessaire : les choix des uns limitent ceux des autres.

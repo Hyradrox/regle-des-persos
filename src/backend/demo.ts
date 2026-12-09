@@ -9,7 +9,7 @@ import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, M
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
 
-export const DEMO_KEY = 'anime-famille:demo:v1';
+export const DEMO_KEY = 'regle-des-persos:demo:v1';
 
 export const DEMO_MEMBERS: { id: string; email: string; name: string }[] = [
   { id: 'demo-0001-alex', email: 'alex@demo.local', name: 'Alex' },

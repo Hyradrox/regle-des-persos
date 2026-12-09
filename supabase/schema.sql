@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Anime en famille : base de données (Supabase / PostgreSQL)
+-- Règle des persos : base de données (Supabase / PostgreSQL)
 --
 -- Mode d'emploi : Supabase > SQL Editor > New query > coller tout ce fichier > Run (bouton vert,
 -- ou Ctrl+Entrée ; Ctrl+S ne fait qu'enregistrer le texte). Le script peut être relancé sans risque.

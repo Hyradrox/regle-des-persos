@@ -8,6 +8,9 @@ test('top personnages : un personnage choisi n’est plus disponible pour les au
   await page.getByRole('button', { name: 'Chercher' }).click();
   await page.getByRole('link', { name: 'Dragon Ball Z' }).click();
   await expect(page.locator('main h1')).toHaveText('Dragon Ball Z');
+  await expect(page.getByRole('region', { name: 'Présentation' })).toContainText('série télévisée d’animation japonaise');
+  await page.getByText('Résumé détaillé (en anglais)').click();
+  await expect(page.getByRole('link', { name: /Traduire en français avec Google Traduction/ })).toHaveAttribute('href', /translate\.google\.com/);
 
   await expect(page.getByRole('button', { name: /Choisissez un top Gokuu Son/ })).toBeDisabled();
   await page.locator('label[for="top-3"]').click();
@@ -94,10 +97,11 @@ test('tops 10 : ajouter, classer, retirer ; liste vu / lu', async ({ page }) => 
   await picker.getByRole('searchbox').fill('one piece');
   await picker.getByRole('button', { name: 'Ajouter ONE PIECE' }).click();
   await page.getByRole('region', { name: /Ajouter \(place n°2\)/ }).getByRole('searchbox').fill('attack');
-  await page.getByRole('button', { name: 'Ajouter Attack on Titan' }).click();
+  // Titre français (Wikidata) à la place du titre anglais d'AniList.
+  await page.getByRole('button', { name: "Ajouter L'Attaque des Titans" }).click();
   await expect(page.locator('.ranking li')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Monter Attack on Titan' }).click();
-  await expect(page.locator('.ranking li').first()).toContainText('Attack on Titan');
+  await page.getByRole('button', { name: "Monter L'Attaque des Titans" }).click();
+  await expect(page.locator('.ranking li').first()).toContainText("L'Attaque des Titans");
   await page.getByRole('button', { name: 'Retirer ONE PIECE' }).click();
   await expect(page.locator('.ranking li')).toHaveCount(1);
 

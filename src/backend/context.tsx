@@ -32,7 +32,7 @@ export function getBackend(): Promise<Backend> {
         ([{ createClient }, { SupabaseBackend }]) =>
           new SupabaseBackend(
             createClient(url, key, {
-              auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'anime-famille-auth' },
+              auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'regle-des-persos-auth' },
             }),
           ),
       )

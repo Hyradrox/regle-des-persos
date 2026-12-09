@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { getCharacters, getMedia } from '../anilist/client';
+import { frenchInfos, frenchSummary, googleTranslateUrl } from '../anilist/french';
 import { formatLabel, mediaStatusLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { genreLabel } from '../domain/genres';
@@ -409,7 +410,18 @@ function CharacterTop({ anime }: { anime: MediaRef }) {
 // ---------------------------------------------------------------------------------------
 
 function Detail({ media }: { media: MediaDetail }) {
-  const ref: MediaRef = { id: media.id, type: media.type, title: media.title, image: media.image };
+  // Titre et présentation en français (Wikidata, Wikipédia), s'ils existent.
+  const fr = useData(
+    async () => {
+      const info = (await frenchInfos(media.type, [media.id])).get(media.id);
+      return { title: info?.title ?? null, summary: info?.article ? await frenchSummary(info.article) : null };
+    },
+    [media.type, media.id],
+    { live: false },
+  );
+  const title = fr.data?.title ?? media.title;
+  const original = [media.title, media.titleRomaji].find((t) => t !== title) ?? null;
+  const ref: MediaRef = { id: media.id, type: media.type, title, image: media.image };
   const facts = [
     formatLabel(media.format),
     media.year,
@@ -423,7 +435,7 @@ function Detail({ media }: { media: MediaDetail }) {
       <div className="media-hero">
         <img className="media-cover" src={media.image} alt="" width={230} height={325} />
         <div className="stack">
-          <PageHeader title={media.title} subtitle={media.titleRomaji !== media.title ? media.titleRomaji : undefined} />
+          <PageHeader title={title} subtitle={original ?? undefined} />
           {facts.length ? <p className="muted">{facts.join(' · ')}</p> : null}
           {media.genres.length ? (
             <ul className="chips" aria-label="Genres">
@@ -440,10 +452,30 @@ function Detail({ media }: { media: MediaDetail }) {
         <LibraryControl media={ref} total={media.type === 'ANIME' ? media.episodes : media.chapters} />
         <RankingControl media={ref} genres={media.genres} />
       </div>
+      {fr.data?.summary ? (
+        <section className="card" aria-labelledby="presentation-title">
+          <h2 id="presentation-title" className="card-title">
+            Présentation
+          </h2>
+          <p>{fr.data.summary.text}</p>
+          <p className="small muted">
+            Source :{' '}
+            <a href={fr.data.summary.url} target="_blank" rel="noopener noreferrer">
+              Wikipédia<span className="sr-only"> (nouvel onglet)</span>
+            </a>{' '}
+            (texte sous licence CC BY-SA 4.0). Il peut présenter l’œuvre d’origine (le manga, la série) plutôt que cette saison.
+          </p>
+        </section>
+      ) : null}
       {media.description ? (
         <details className="card synopsis">
-          <summary>Résumé (en anglais, fourni par AniList)</summary>
-          <p className="pre-line">{media.description}</p>
+          <summary>{fr.data?.summary ? 'Résumé détaillé (en anglais)' : 'Résumé (en anglais : pas de version française trouvée)'}</summary>
+          <p className="pre-line" lang="en">
+            {media.description}
+          </p>
+          <a className="btn btn-secondary btn-sm" href={googleTranslateUrl(media.description)} target="_blank" rel="noopener noreferrer">
+            Traduire en français avec Google Traduction<span className="sr-only"> (nouvel onglet)</span>
+          </a>
         </details>
       ) : null}
       {media.type === 'ANIME' ? <CharacterTop anime={ref} /> : null}

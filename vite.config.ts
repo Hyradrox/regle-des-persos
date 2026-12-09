@@ -3,9 +3,11 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-/** Domaines autorisés : AniList (données et images) et le projet Supabase, rien d'autre. */
+/** Domaines autorisés : AniList (données et images), Wikidata et Wikipédia (français), le projet Supabase. Rien d'autre. */
 export const ANILIST_API = 'https://graphql.anilist.co';
 export const ANILIST_IMAGES = 'https://s4.anilist.co';
+/** Titres et présentations en français (src/anilist/french.ts). */
+export const FRENCH_SOURCES = 'https://query.wikidata.org https://fr.wikipedia.org';
 
 function originOf(url: string): string {
   if (!url) return '';
@@ -27,7 +29,7 @@ function contentSecurityPolicy(supabaseUrl: string): Plugin {
     "script-src 'self'",
     "style-src 'self'",
     `img-src 'self' data: ${ANILIST_IMAGES}`,
-    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
+    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${FRENCH_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
     "font-src 'self'",
     "manifest-src 'self'",
     "worker-src 'self'",
@@ -55,8 +57,8 @@ export default defineConfig(({ mode }) => {
         injectRegister: false,
         includeAssets: ['icons/icon.svg'],
         manifest: {
-          name: 'Anime en famille',
-          short_name: 'Anime famille',
+          name: 'Règle des persos',
+          short_name: 'Règle des persos',
           description: 'Tops de personnages, tops 10, liste des anime vus et duels à la roue, en famille.',
           lang: 'fr',
           dir: 'ltr',

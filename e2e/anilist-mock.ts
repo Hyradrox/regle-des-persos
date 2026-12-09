@@ -30,9 +30,27 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 const json = (route: Route, body: unknown) =>
   route.fulfill({ status: 200, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'X-RateLimit-Remaining': '29' }, body: JSON.stringify(body) });
 
-/** Branche les fausses réponses. Renvoie le compteur de requêtes (cache vérifiable). */
+/** Titres français simulés (Wikidata) et une présentation (Wikipédia). */
+const FRENCH: Record<string, { fr: string; article?: string }> = {
+  '16498': { fr: "L'Attaque des Titans", article: 'L%27Attaque_des_Titans' },
+  '813': { fr: 'Dragon Ball Z', article: 'Dragon_Ball_Z' },
+  '21': { fr: 'One Piece' },
+};
+
+/** Branche les fausses réponses. Renvoie le compteur de requêtes AniList (cache vérifiable). */
 export async function mockAniList(page: Page): Promise<{ requests: number }> {
   const stats = { requests: 0 };
+  await page.route('https://query.wikidata.org/**', (route) => {
+    const query = new URL(route.request().url()).searchParams.get('query') ?? '';
+    const ids = [...query.matchAll(/"(\d+)"/g)].map((m) => m[1]);
+    const bindings = ids
+      .filter((id) => FRENCH[id] && query.includes('P8729'))
+      .map((id) => ({ al: { value: id }, fr: { value: FRENCH[id].fr }, ...(FRENCH[id].article ? { article: { value: `https://fr.wikipedia.org/wiki/${FRENCH[id].article}` } } : {}) }));
+    return json(route, { results: { bindings } });
+  });
+  await page.route('https://fr.wikipedia.org/**', (route) =>
+    json(route, { type: 'standard', extract: 'Dragon Ball Z est une série télévisée d’animation japonaise.', content_urls: { desktop: { page: 'https://fr.wikipedia.org/wiki/Dragon_Ball_Z' } } }),
+  );
   await page.route('https://s4.anilist.co/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
   await page.route('https://graphql.anilist.co/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST' } });

@@ -1,4 +1,4 @@
-# Anime en famille
+# Règle des persos
 
 Application web pour la famille, sur téléphone et ordinateur :
 
@@ -9,6 +9,8 @@ Application web pour la famille, sur téléphone et ordinateur :
 - **Famille** : les tops, listes et victoires de chacun ; activité récente sur l'accueil.
 
 Les anime, manga, personnages et images viennent de l'[API publique d'AniList](https://docs.anilist.co/) (gratuite, sans clé, usage non commercial). Les contenus réservés aux adultes sont exclus.
+
+**En français** : l'interface est entièrement en français. AniList ne donne que l'anglais et le japonais ; l'application ajoute le **titre français** quand il existe (Wikidata : *Le Voyage de Chihiro*, *L'Attaque des Titans*…) et une **présentation en français** tirée de Wikipédia pour les œuvres connues. Sinon, le résumé anglais d'AniList reste disponible, avec un bouton « Traduire avec Google Traduction ». Les noms des personnages restent ceux d'AniList (noms propres).
 
 ## Deux modes
 

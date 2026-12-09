@@ -11,7 +11,7 @@ import type { CharacterNode, MediaDetail, MediaRef, MediaType, Page } from '../t
 import { toCharacter, toMediaDetail, toMediaRef, type RawCharacterEdge, type RawMedia } from './map';
 
 export const ANILIST_URL = 'https://graphql.anilist.co';
-const CACHE_PREFIX = 'anime-famille:cache:v1:';
+const CACHE_PREFIX = 'regle-des-persos:cache:v1:';
 const CACHE_MAX_ENTRIES = 150;
 const HOUR = 3600_000;
 

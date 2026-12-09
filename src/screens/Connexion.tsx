@@ -50,7 +50,7 @@ export function Connexion({ backend, onSignedIn }: { backend: Backend; onSignedI
         <p className="auth-brand">
           <img src="./icons/icon.svg" alt="" width={44} height={44} />
           <span>
-            Anime en famille<small>Tops, listes et duels</small>
+            Règle des persos<small>Tops, listes et duels</small>
           </span>
         </p>
         <h1>Connexion</h1>

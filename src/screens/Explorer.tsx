@@ -7,6 +7,7 @@ import type { MediaType } from '../types';
 import { EmptyState, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
 import { MediaCard, MediaGrid } from '../ui/components/media';
 import { useData, useDebounced } from '../ui/useData';
+import { useFrenchTitles } from '../ui/useFrench';
 
 const SORTS: { id: MediaSort; label: string }[] = [
   { id: 'TRENDING_DESC', label: 'Tendances' },
@@ -19,6 +20,8 @@ function Results({ type, search, genre, sort }: { type: MediaType; search: strin
   const [extra, setExtra] = useState<MediaCardInfo[]>([]);
   const [more, setMore] = useState<{ loading: boolean; error: unknown; hasNext: boolean | null }>({ loading: false, error: null, hasNext: null });
   const first = useData(() => searchMedia({ type, search, genre, sort }), [type, search, genre, sort], { live: false });
+  const all = [...(first.data?.items ?? []), ...extra];
+  const french = useFrenchTitles(all);
 
   if (first.error) return <ErrorBox error={first.error} onRetry={first.reload} />;
   if (!first.data) return <Loading label="Chargement depuis AniList…" />;
@@ -42,7 +45,7 @@ function Results({ type, search, genre, sort }: { type: MediaType; search: strin
     <>
       <MediaGrid>
         {items.map((m) => (
-          <MediaCard key={m.id} media={m} />
+          <MediaCard key={m.id} media={{ ...m, title: french(m) }} />
         ))}
       </MediaGrid>
       {more.error ? <ErrorBox error={more.error} /> : null}
@@ -132,7 +135,7 @@ export default function Explorer() {
       </div>
       <Results key={`${type}|${effectiveSearch}|${genre}|${sort}`} type={type} search={effectiveSearch} genre={genre} sort={sort} />
       <p className="small muted credit">
-        Données et images : <a href="https://anilist.co" target="_blank" rel="noopener noreferrer">AniList<span className="sr-only"> (nouvel onglet)</span></a>. Contenus réservés aux adultes exclus.
+        Données et images : <a href="https://anilist.co" target="_blank" rel="noopener noreferrer">AniList<span className="sr-only"> (nouvel onglet)</span></a> ; titres français : <a href="https://www.wikidata.org" target="_blank" rel="noopener noreferrer">Wikidata<span className="sr-only"> (nouvel onglet)</span></a>. Contenus réservés aux adultes exclus.
       </p>
     </>
   );

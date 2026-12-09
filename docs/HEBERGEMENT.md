@@ -2,7 +2,7 @@
 
 | Rôle | Service gratuit | Ce qu'il fait |
 | --- | --- | --- |
-| Site web | **GitHub Pages** : <https://hyradrox.github.io/anime-famille/> | sert l'application |
+| Site web | **GitHub Pages** : <https://hyradrox.github.io/regle-des-persos/> | sert l'application |
 | Anime, manga, personnages, images | **AniList** (API publique, sans clé) | interrogée directement par le navigateur |
 | Comptes et données de la famille | **Supabase** (offre Free) | base PostgreSQL : tops, listes, duels ; connexion |
 
@@ -19,7 +19,7 @@ Les libellés de Supabase peuvent changer un peu : cherchez le mot le plus proch
 ## Étape 1 : créer le projet
 
 1. <https://supabase.com/dashboard> › **New project**.
-2. *Name* : `anime-famille` ; *Database Password* : **Generate a password** (gardez-le, l'application n'en a pas besoin) ; *Region* : **Paris** (« West EU (Paris) ») ; *Plan* : **Free**.
+2. *Name* : `regle-des-persos` ; *Database Password* : **Generate a password** (gardez-le, l'application n'en a pas besoin) ; *Region* : **Paris** (« West EU (Paris) ») ; *Plan* : **Free**.
 3. **Create new project**, puis patientez 1 à 2 minutes.
 
 ## Étape 2 : créer les tables et les règles du jeu
@@ -49,19 +49,19 @@ Chaque compte reçoit automatiquement un profil, avec pour pseudo le début de l
 
 1. **Project Settings** › **API Keys** (ou le bouton **Connect**) : notez la **Project URL** (`https://….supabase.co`) et la clé **publishable** (`sb_publishable_…`).
 2. Ne copiez **jamais** la clé secrète (`sb_secret_…` ou `service_role`).
-3. Dans le dépôt GitHub `Hyradrox/anime-famille` › **Settings** › **Secrets and variables** › **Actions** › **Variables** : créez `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`.
+3. Dans le dépôt GitHub `Hyradrox/regle-des-persos` › **Settings** › **Secrets and variables** › **Actions** › **Variables** : créez `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`.
    Ou en terminal :
 
    ```bash
-   gh variable set SUPABASE_URL --body "https://xxxx.supabase.co" -R Hyradrox/anime-famille
-   gh variable set SUPABASE_PUBLISHABLE_KEY --body "sb_publishable_xxxx" -R Hyradrox/anime-famille
+   gh variable set SUPABASE_URL --body "https://xxxx.supabase.co" -R Hyradrox/regle-des-persos
+   gh variable set SUPABASE_PUBLISHABLE_KEY --body "sb_publishable_xxxx" -R Hyradrox/regle-des-persos
    ```
 
-4. Relancez la publication : **Actions** › **Vérifier et déployer** › **Run workflow** (ou `gh workflow run deploy.yml -R Hyradrox/anime-famille`). Comptez environ 5 minutes.
+4. Relancez la publication : **Actions** › **Vérifier et déployer** › **Run workflow** (ou `gh workflow run deploy.yml -R Hyradrox/regle-des-persos`). Comptez environ 5 minutes.
 
 ## Étape 6 : jouer
 
-Ouvrez <https://hyradrox.github.io/anime-famille/>. La page **Connexion** demande l'adresse et le mot de passe : le mode démo a disparu. Sur téléphone, le navigateur propose d'**installer** l'application sur l'écran d'accueil.
+Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** demande l'adresse et le mot de passe : le mode démo a disparu. Sur téléphone, le navigateur propose d'**installer** l'application sur l'écran d'accueil.
 
 ---
 

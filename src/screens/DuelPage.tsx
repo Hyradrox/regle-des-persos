@@ -9,7 +9,7 @@ import { useConfirm, useToast } from '../ui/components/feedback';
 import { Wheel } from '../ui/components/Wheel';
 import { useData } from '../ui/useData';
 
-const SEEN_PREFIX = 'anime-famille:roue-vue:';
+const SEEN_PREFIX = 'regle-des-persos:roue-vue:';
 
 function wheelSeen(id: string): boolean {
   try {

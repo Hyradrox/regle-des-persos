@@ -5,6 +5,7 @@ import { searchMedia, type MediaCardInfo } from '../../anilist/client';
 import { formatLabel } from '../../anilist/map';
 import type { MediaRef, MediaType } from '../../types';
 import { useData, useDebounced } from '../useData';
+import { useFrenchTitles } from '../useFrench';
 import { ErrorBox, Loading } from './basics';
 
 export function mediaPath(m: Pick<MediaRef, 'id' | 'type'>): string {
@@ -64,6 +65,7 @@ export function MediaPicker({ types, onPick, exclude, label, genre }: { types: M
   const [q, setQ] = useState('');
   const search = useDebounced(q.trim(), 450);
   const res = useData(() => (search.length >= 2 ? searchMedia({ type, search, genre }) : Promise.resolve(null)), [search, type, genre], { live: false });
+  const french = useFrenchTitles(res.data?.items.slice(0, 8) ?? []);
   return (
     <div className="picker">
       <div className="picker-bar">
@@ -82,7 +84,9 @@ export function MediaPicker({ types, onPick, exclude, label, genre }: { types: M
           <Loading label="Recherche…" />
         ) : res.data.items.length ? (
           <ul className="picker-results">
-            {res.data.items.slice(0, 8).map((m) => (
+            {res.data.items.slice(0, 8).map((raw) => {
+              const m = { ...raw, title: french(raw) };
+              return (
               <li key={m.id}>
                 <img src={m.image} alt="" width={34} height={48} loading="lazy" />
                 <span className="picker-title">
@@ -94,7 +98,8 @@ export function MediaPicker({ types, onPick, exclude, label, genre }: { types: M
                   <span className="sr-only"> {m.title}</span>
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         ) : (
           <p className="muted">Aucun résultat.</p>
