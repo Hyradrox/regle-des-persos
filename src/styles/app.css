@@ -358,6 +358,9 @@ h2 {
 main {
   /* Positionné (sans z-index) : passe devant le personnage du thème, en fond. */
   position: relative;
+  /* L'arrivée d'un anime du défilé glisse depuis la droite : sans débordement de la page
+     (sinon, sur téléphone, la page s'élargit un instant). « clip » garde le défilement normal. */
+  overflow-x: clip;
   padding: 1rem 1rem calc(var(--tabbar-h) + 2.5rem + env(safe-area-inset-bottom));
   max-width: 1120px;
   margin: 0 auto;
