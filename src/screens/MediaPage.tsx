@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { getMedia } from '../anilist/client';
-import { franchiseCharacters, getFranchise, mergeCharacters, type Franchise } from '../anilist/franchise';
+import { franchiseCharacters, getFranchise, mergeCharacters, type Franchise, type FranchisePart } from '../anilist/franchise';
 import { frenchInfos, frenchSummary, googleTranslateUrl } from '../anilist/french';
 import { formatLabel, mediaStatusLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
@@ -411,35 +411,66 @@ function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number
 
 // ---------------------------------------------------------------------------------------
 
+/** JoJo : les parties, chacune avec son propre top. */
+function JojoParts({ parts, currentRootId }: { parts: FranchisePart[]; currentRootId: number }) {
+  return (
+    <nav className="card jojo-parts" aria-labelledby="jojo-parts-title">
+      <h2 id="jojo-parts-title" className="card-title">
+        JoJo, partie par partie
+      </h2>
+      <p className="small muted">Chaque partie a ses propres héros : un top par partie. Dans votre profil, ils sont tous réunis sous JoJo.</p>
+      <ol className="part-list">
+        {parts.map((p) => (
+          <li key={p.rootId}>
+            {p.rootId === currentRootId ? (
+              <span className="part-current" aria-current="page">
+                {p.label}
+              </span>
+            ) : (
+              <Link to={`/anime/${p.rootId}`}>{p.label}</Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
 /** Personnages d'un anime : réunis sur la première saison ; une saison suivante renvoie vers elle. */
 function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }) {
   const franchise = useData<Franchise>(() => getFranchise(media.id), [media.id], { live: false });
   if (franchise.error) return <ErrorBox error={franchise.error} onRetry={franchise.reload} />;
   if (!franchise.data) return <SkeletonGrid count={6} label="Recherche des saisons…" />;
-  const { rootId, seasons } = franchise.data;
+  const { rootId, seasons, title, parts } = franchise.data;
   if (rootId !== media.id) {
     const root = seasons.find((s) => s.id === rootId);
     return (
-      <section className="card card-accent stack" aria-labelledby="season-title">
-        <h2 id="season-title" className="card-title">
-          Personnages
-        </h2>
-        <p>
-          Cette saison fait partie d’un anime complet ({seasons.length} saisons et films). Les personnages se choisissent sur l’anime complet, avec ceux de toutes les saisons.
-        </p>
-        <p>
-          <Link className="btn btn-primary" to={`/anime/${rootId}`}>
-            Choisir mes persos sur {root?.title ?? 'l’anime complet'}
-          </Link>
-        </p>
-      </section>
+      <>
+        <section className="card card-accent stack" aria-labelledby="season-title">
+          <h2 id="season-title" className="card-title">
+            Personnages
+          </h2>
+          <p>
+            {title
+              ? `Cette saison fait partie de ${title} (${seasons.length} saisons). Les personnages se choisissent sur la partie entière, avec ceux de toutes ses saisons.`
+              : `Cette saison fait partie d’un anime complet (${seasons.length} saisons et films). Les personnages se choisissent sur l’anime complet, avec ceux de toutes les saisons.`}
+          </p>
+          <p>
+            <Link className="btn btn-primary" to={`/anime/${rootId}`}>
+              Choisir mes persos sur {title ?? root?.title ?? 'l’anime complet'}
+            </Link>
+          </p>
+        </section>
+        {parts ? <JojoParts parts={parts} currentRootId={rootId} /> : null}
+      </>
     );
   }
   return (
     <>
+      {parts ? <JojoParts parts={parts} currentRootId={rootId} /> : null}
       {seasons.length > 1 ? (
         <details className="card seasons">
-          <summary>Anime complet : {seasons.length} saisons et films réunis</summary>
+          <summary>{title ? `${title} : ${seasons.length} saisons réunies` : `Anime complet : ${seasons.length} saisons et films réunis`}</summary>
           <ol className="season-list">
             {seasons.map((s) => (
               <li key={s.id}>
@@ -454,7 +485,8 @@ function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }
           </ol>
         </details>
       ) : null}
-      <CharacterTop anime={ref_} seasonIds={seasons.map((s) => s.id)} />
+      {/* Une partie de JoJo est enregistrée sous son titre de partie (regroupement dans les profils). */}
+      <CharacterTop anime={title ? { ...ref_, title } : ref_} seasonIds={seasons.map((s) => s.id)} />
     </>
   );
 }

@@ -28,6 +28,11 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- Droit de choisir l'ordre des anime (Explorer, Défilé). Sans lui : les plus populaires d'abord.
+-- Accordé par l'administrateur (SQL Editor ou Table Editor, voir docs/HEBERGEMENT.md) ; un membre
+-- ne peut pas se l'accorder (seuls le pseudo et l'avatar sont modifiables, voir les droits plus bas).
+alter table public.profiles add column if not exists can_sort boolean not null default false;
+
 -- Un profil pour chaque compte créé (pseudo provisoire : début de l'adresse e-mail).
 create or replace function public.handle_new_user()
 returns trigger

@@ -214,7 +214,7 @@ export async function searchMedia(p: { type: MediaType; search?: string; genre?:
     type: p.type,
     search,
     genre: p.genre || undefined,
-    sort: [search ? 'SEARCH_MATCH' : (p.sort ?? 'TRENDING_DESC')],
+    sort: [search ? 'SEARCH_MATCH' : (p.sort ?? 'POPULARITY_DESC')],
   };
   const data = await gql<SearchData>('search', SEARCH_QUERY, variables, search ? 24 * HOUR : 6 * HOUR);
   return {

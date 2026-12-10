@@ -30,6 +30,17 @@ AniList enregistre chaque saison comme une œuvre. `src/anilist/franchise.ts` re
 - Personnages : une requête groupée (alias GraphQL `s0`, `s1`…) donne la page N de chaque saison ; fusion par identifiant, rôle le plus important gardé, tri principaux puis popularité (`favourites`). Pour L'Attaque des Titans : 38 personnages distincts dès la première page, la suite à la demande.
 - Le top d'un anime complet est rattaché à sa **première saison** ; la page d'une saison suivante renvoie vers elle.
 
+## JoJo, partie par partie
+
+Demandé par l'utilisateur. Sur AniList, tout JoJo forme une seule chaîne de suites (10 œuvres, de la série de 2012 à Steel Ball Run). La réunir mélangerait des héros qui n'ont rien à voir ; JoJo est donc découpé par **partie** (`src/domain/jojo.ts`, `jojoPart` dans `franchise.ts`) :
+
+- La partie se lit dans le titre AniList (mots-clés anglais ou japonais romanisés : Stardust, Diamond/Kudakenai, Golden Wind/Ougon no Kaze, Stone Ocean, Steel Ball Run, JoJolion, JoJoLands) ; la série de 2012 forme les parties 1 et 2 (une seule œuvre sur AniList, impossible à couper) ; une saison sans mot-clé rejoint la partie précédente.
+- Chaque partie est un anime complet : top rattaché à sa première saison, enregistré sous le titre « JoJo’s Bizarre Adventure – Partie 3 : Stardust Crusaders ».
+- Depuis Steel Ball Run, la remontée s'arrête (ses préquelles sont des ONA) : pour JoJo, la chaîne est toujours reprise depuis la série de 2012 (AniList 14719).
+- Défilé : la première œuvre JoJo de la liste est remplacée par toutes les parties, dans l'ordre ; les autres saisons JoJo de la liste sont retirées.
+- Profils : les tops dont le titre contient « JoJo » (ou Steel Ball Run) sont réunis dans une seule carte, une section par partie. Un top JoJo enregistré avant ce découpage (titre d'une saison) garde son titre et passe après les parties.
+- Un personnage présent dans plusieurs parties (Joseph, Jotaro…) reste unique : la règle « un personnage n'appartient qu'à une seule personne » s'applique à tout JoJo.
+
 ## Défilé et tournoi
 
 - **Défilé** : une requête AniList donne 10 anime ; les « saisons suivantes » (préquelle de format série TV) ne sont pas listées, puisqu'elles font partie de l'anime complet de leur saison 1 ; une saison listée dont l'anime complet est déjà traité est passée automatiquement. Le top est enregistré 0,9 s après le dernier choix (le temps de corriger).
@@ -57,6 +68,10 @@ Choisi avec l'utilisateur : les deux misent, le gagnant prend. États : `propose
 - Politique de sécurité du contenu (balise `<meta>`, GitHub Pages ne permettant pas d'en-têtes) : scripts et styles du site seulement, images d'AniList, connexions vers AniList et le projet Supabase.
 - Aucun HTML d'AniList interprété : les résumés sont convertis en texte.
 - Comptes créés par l'administrateur, inscriptions fermées ; seule la clé publique est dans le site.
+
+## Ordre des anime
+
+Demandé par l'utilisateur : tout le monde voit les anime des plus populaires aux moins populaires (`POPULARITY_DESC`), sauf un membre désigné qui choisit l'ordre (tendances, mieux notés) dans l'Explorer et le Défilé. Ce droit est une colonne `profiles.can_sort` (non par défaut) que seul l'administrateur modifie : les membres n'ont le droit de modifier que leur pseudo et leur avatar (test dans `tests/schema.test.ts`). Un ordre passé dans l'adresse (`?tri=`) est ignoré sans ce droit. En démo, Alex a le droit. Le filtre par genre reste ouvert à tous.
 
 ## Comptes
 

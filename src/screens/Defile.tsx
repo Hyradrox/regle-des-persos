@@ -2,14 +2,17 @@
  * Défilé : les anime passent un par un, toutes saisons réunies (« anime complet ») avec tous leurs
  * personnages. On touche ses préférés dans l'ordre ; dès que le top est complet, il est enregistré
  * et l'anime suivant arrive tout seul. Les anime déjà traités ou passés ne reviennent pas.
+ * Les plus populaires d'abord ; seul un membre qui en a le droit (profiles.can_sort) change l'ordre.
+ * JoJo passe partie par partie : toutes ses parties suivent la première œuvre JoJo de la liste.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { defilePage, type DefileAnime, type MediaSort } from '../anilist/client';
-import { franchiseCharacters, franchiseTitle, getFranchise, mergeCharacters } from '../anilist/franchise';
+import { franchiseCharacters, franchiseTitle, getFranchise, mergeCharacters, type FranchisePart } from '../anilist/franchise';
 import { formatLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { GENRES, genreLabel } from '../domain/genres';
+import { isJojoTitle } from '../domain/jojo';
 import { errorMessage, TOP_SIZES } from '../domain/rules';
 import type { CharacterNode, Member, TopSize } from '../types';
 import { EmptyState, ErrorBox, MemberName, PageHeader, SkeletonGrid } from '../ui/components/basics';
@@ -42,7 +45,14 @@ const SORTS: { id: MediaSort; label: string }[] = [
   { id: 'TRENDING_DESC', label: 'Tendances du moment' },
   { id: 'SCORE_DESC', label: 'Les mieux notés' },
 ];
+const DEFAULT_SORT: MediaSort = 'POPULARITY_DESC';
 const ROLE: Record<string, string> = { MAIN: 'Principal', SUPPORTING: 'Secondaire', BACKGROUND: 'Figurant' };
+
+/** Une partie de JoJo, présentée comme un anime du défilé. */
+function partAnime(p: FranchisePart, from: DefileAnime): DefileAnime {
+  const first = p.seasons[0];
+  return { ...from, id: p.rootId, title: p.title, image: first.image, banner: null, format: first.format, year: first.year, score: null, isSequel: false };
+}
 
 /** Personnages de l'anime complet, page après page. */
 function useFranchiseCharacters(seasonIds: number[] | null, pages: number) {
@@ -90,7 +100,9 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
   const rootId = franchise.data?.rootId ?? anime.id;
   const root = seasons.find((s) => s.id === rootId);
   const rootFrench = useFrenchTitles(root && rootId !== anime.id ? [{ id: root.id, type: 'ANIME' }] : []);
-  const displayTitle = franchiseTitle(rootId === anime.id || !root ? title : rootFrench({ id: root.id, type: 'ANIME', title: root.title }));
+  // Une partie de JoJo a son propre titre ; sinon, celui de la première saison.
+  const displayTitle = franchise.data?.title ?? franchiseTitle(rootId === anime.id || !root ? title : rootFrench({ id: root.id, type: 'ANIME', title: root.title }));
+  const isPart = Boolean(franchise.data?.parts);
   const chars = useFranchiseCharacters(franchise.data ? seasons.map((s) => s.id) : null, pages);
   const ids = (chars.data?.items ?? []).map((c) => c.id);
   const claims = useData(async () => new Map((await backend.claimsForCharacters(ids)).map((c) => [c.characterId, c])), [ids.join(',')]);
@@ -150,7 +162,7 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
         <img className="stage-backdrop" src={anime.banner ?? anime.image} alt="" />
         <img className="stage-cover" src={ref.image} alt="" width={96} height={136} />
         <div className="stage-info">
-          <p className="eyebrow">{seasons.length > 1 ? `Anime complet · ${seasons.length} saisons et films` : 'Anime'}</p>
+          <p className="eyebrow">{isPart ? `JoJo, partie par partie · ${seasons.length > 1 ? `${seasons.length} saisons réunies` : '1 saison'}` : seasons.length > 1 ? `Anime complet · ${seasons.length} saisons et films` : 'Anime'}</p>
           <h2 id="stage-title" className="stage-title">
             <Link to={`/anime/${rootId}`}>{displayTitle}</Link>
           </h2>
@@ -265,8 +277,10 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
 }
 
 export default function Defile() {
-  const { backend, me, memberById } = useSession();
-  const [sort, setSort] = useState<MediaSort>(() => readJson<MediaSort>('tri', 'POPULARITY_DESC'));
+  const { backend, me, memberById, self } = useSession();
+  const canSort = Boolean(self?.canSort);
+  const [chosenSort, setSort] = useState<MediaSort>(() => readJson<MediaSort>('tri', DEFAULT_SORT));
+  const sort = canSort && SORTS.some((s) => s.id === chosenSort) ? chosenSort : DEFAULT_SORT;
   const [genre, setGenre] = useState(() => readJson<string>('genre', ''));
   const [size, setSize] = useState<TopSize>(() => readJson<TopSize>('taille', 3));
   const [pageCount, setPageCount] = useState(1);
@@ -280,9 +294,20 @@ export default function Defile() {
   const french = useFrenchTitles(anime);
   const tops = useData(async () => new Set((await backend.topsOf(me.id)).map((t) => t.animeId)), [backend, me.id]);
 
+  // JoJo : toutes ses parties passent à la suite, à la place de la première œuvre JoJo de la liste
+  // (quelle que soit la saison) ; les autres saisons de JoJo venues de la liste sont retirées.
+  const jojoAnchor = anime.find((a) => isJojoTitle(a.title));
+  const jojo = useData(async () => (jojoAnchor ? { anchorId: jojoAnchor.id, franchise: await getFranchise(jojoAnchor.id) } : null), [jojoAnchor?.id ?? 0], { live: false });
+  // Prêt quand les parties chargées sont bien celles de cette œuvre (pas celles d'un ancien réglage).
+  const jojoReady = !jojoAnchor || Boolean(jojo.error) || jojo.data?.anchorId === jojoAnchor.id;
+  const jojoParts = jojoAnchor && jojo.data?.anchorId === jojoAnchor.id ? jojo.data.franchise.parts : undefined;
+  const parts = jojoAnchor && jojoParts ? jojoParts.map((p) => partAnime(p, jojoAnchor)) : [];
+  const jojoIds = new Set(jojoParts?.flatMap((p) => p.seasons.map((x) => x.id)));
+  const queue = anime.flatMap((a) => (a === jojoAnchor && parts.length ? parts : jojoIds.has(a.id) ? [] : [a]));
+
   const handled = (id: number) => skipped.includes(id) || done.includes(id) || Boolean(tops.data?.has(id));
   // Les saisons 2, 3… ne sont pas listées : elles font partie de l'anime complet de leur saison 1.
-  const todo = anime.filter((a) => !a.isSequel && !handled(a.id));
+  const todo = queue.filter((a) => !a.isSequel && !handled(a.id));
   const current = tops.data ? todo[0] : undefined;
 
   /** Après chaque anime : on charge la page suivante avant d'arriver au bout. */
@@ -315,24 +340,28 @@ export default function Defile() {
         <details className="defile-settings">
           <summary>Réglages</summary>
           <div className="defile-settings-panel">
-            <div className="field">
-              <label htmlFor="defile-sort">Ordre</label>
-              <select
-                id="defile-sort"
-                value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value as MediaSort);
-                  writeJson('tri', e.target.value);
-                  setPageCount(1);
-                }}
-              >
-                {SORTS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {canSort ? (
+              <div className="field">
+                <label htmlFor="defile-sort">Ordre</label>
+                <select
+                  id="defile-sort"
+                  value={sort}
+                  onChange={(e) => {
+                    setSort(e.target.value as MediaSort);
+                    writeJson('tri', e.target.value);
+                    setPageCount(1);
+                  }}
+                >
+                  {SORTS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p className="small muted">Les anime passent du plus populaire au moins populaire.</p>
+            )}
             <div className="field">
               <label htmlFor="defile-genre">Genre</label>
               <select
@@ -376,7 +405,8 @@ export default function Defile() {
       <ErrorBox error={pages.error ?? tops.error} onRetry={pages.error ? pages.reload : tops.reload} />
     </>
   );
-  if (!pages.data || !tops.data) return (
+  // On attend aussi les parties de JoJo, pour ne pas les montrer dans le désordre.
+  if (!pages.data || !tops.data || !jojoReady) return (
     <>
       {header}
       <SkeletonGrid count={8} />
@@ -424,7 +454,7 @@ export default function Defile() {
         </EmptyState>
       ) : (
         <EmptyState icon="🏁" action={<Link className="btn btn-primary" to="/tournoi">Lancer le tournoi</Link>}>
-          Plus aucun anime dans cette liste. Changez l’ordre ou le genre dans les réglages, ou passez au tournoi.
+          Plus aucun anime dans cette liste. {canSort ? 'Changez l’ordre ou le genre' : 'Changez le genre'} dans les réglages, ou passez au tournoi.
         </EmptyState>
       )}
       {done.length ? (

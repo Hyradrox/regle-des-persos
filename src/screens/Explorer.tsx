@@ -1,7 +1,11 @@
-/** Explorer AniList : tendances, populaires, mieux notés, recherche, filtre par genre. */
+/**
+ * Explorer AniList : les plus populaires d'abord, recherche, filtre par genre. Seul un membre qui en
+ * a le droit (profiles.can_sort, accordé par l'administrateur) choisit un autre classement.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { searchMedia, type MediaCardInfo, type MediaSort } from '../anilist/client';
+import { useSession } from '../backend/context';
 import { GENRES } from '../domain/genres';
 import type { MediaType } from '../types';
 import { EmptyState, ErrorBox, PageHeader, SkeletonGrid, Tabs } from '../ui/components/basics';
@@ -10,10 +14,11 @@ import { useData, useDebounced } from '../ui/useData';
 import { useFrenchTitles } from '../ui/useFrench';
 
 const SORTS: { id: MediaSort; label: string }[] = [
-  { id: 'TRENDING_DESC', label: 'Tendances' },
   { id: 'POPULARITY_DESC', label: 'Les plus populaires' },
+  { id: 'TRENDING_DESC', label: 'Tendances' },
   { id: 'SCORE_DESC', label: 'Les mieux notés' },
 ];
+const DEFAULT_SORT: MediaSort = 'POPULARITY_DESC';
 
 function Results({ type, search, genre, sort }: { type: MediaType; search: string; genre: string; sort: MediaSort }) {
   const [pages, setPages] = useState(1);
@@ -62,9 +67,11 @@ function Results({ type, search, genre, sort }: { type: MediaType; search: strin
 
 export default function Explorer() {
   const [params, setParams] = useSearchParams();
+  const { self } = useSession();
+  const canSort = Boolean(self?.canSort);
   const type: MediaType = params.get('type') === 'manga' ? 'MANGA' : 'ANIME';
   const genre = params.get('genre') ?? '';
-  const sort = (SORTS.find((s) => s.id === params.get('tri'))?.id ?? 'TRENDING_DESC') as MediaSort;
+  const sort = (canSort ? SORTS.find((s) => s.id === params.get('tri'))?.id : undefined) ?? DEFAULT_SORT;
   const [q, setQ] = useState(() => params.get('q') ?? '');
   const search = useDebounced(q.trim(), 450);
 
@@ -86,7 +93,7 @@ export default function Explorer() {
 
   return (
     <>
-      <PageHeader title="Explorer" subtitle="Toutes les œuvres d’AniList. Ouvrez un anime pour choisir vos personnages." />
+      <PageHeader title="Explorer" subtitle="Toutes les œuvres d’AniList, les plus populaires d’abord. Ouvrez un anime pour choisir vos personnages." />
       <Tabs
         label="Type d’œuvre"
         items={[
@@ -120,10 +127,10 @@ export default function Explorer() {
             ))}
           </select>
         </div>
-        {!effectiveSearch ? (
+        {canSort && !effectiveSearch ? (
           <div className="field">
             <label htmlFor="explore-sort">Classement</label>
-            <select id="explore-sort" value={sort} onChange={(e) => update({ tri: e.target.value === 'TRENDING_DESC' ? '' : e.target.value })}>
+            <select id="explore-sort" value={sort} onChange={(e) => update({ tri: e.target.value === DEFAULT_SORT ? '' : e.target.value })}>
               {SORTS.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}

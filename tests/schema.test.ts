@@ -53,6 +53,12 @@ describe('comptes et profils', () => {
     await expect(as(A, (tx) => tx.query(`update public.profiles set avatar_url = 'https://pistage.example/x.png' where id = $1`, [A]))).rejects.toThrow(/check constraint/);
   });
 
+  it('le droit de choisir l’ordre des anime : non par défaut, impossible à s’accorder soi-même', async () => {
+    const { rows } = await as(A, (tx) => tx.query<{ can_sort: boolean }>('select can_sort from public.profiles'));
+    expect(rows.map((r) => r.can_sort)).toEqual([false, false, false]);
+    await expect(as(A, (tx) => tx.query(`update public.profiles set can_sort = true where id = $1`, [A]))).rejects.toThrow(/permission denied/);
+  });
+
   it('un visiteur non connecté n’a accès à rien', async () => {
     for (const t of ['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters']) {
       await expect(as(null, (tx) => tx.query(`select * from public.${t}`))).rejects.toThrow(/permission denied/);

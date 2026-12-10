@@ -9,7 +9,11 @@
  *   comme Demon Slayer : le train de l'infini).
  * Une requête suit les liens sur 3 niveaux ; les longues séries en demandent 2 ou 3, puis tout est
  * en cache une semaine. Fonctions pures testées dans tests/franchise.test.ts.
+ *
+ * Exception : JoJo's Bizarre Adventure n'est pas réuni en un seul anime mais découpé par partie
+ * (voir src/domain/jojo.ts).
  */
+import { groupJojoParts, isJojoTitle, jojoPartLabel, jojoPartTitle } from '../domain/jojo';
 import type { CharacterNode, Page } from '../types';
 import { gql } from './client';
 import { DEFAULT_COVER, displayTitle, safeImage, toCharacter, type RawCharacterEdge, type RawTitle } from './map';
@@ -17,7 +21,12 @@ import { DEFAULT_COVER, displayTitle, safeImage, toCharacter, type RawCharacterE
 const WEEK = 7 * 24 * 3600_000;
 const BACK_FORMATS = new Set(['TV', 'TV_SHORT']);
 const FORWARD_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA', 'MOVIE']);
+/** Saisons dont on réunit les personnages (une requête groupée). */
 const MAX_SEASONS = 12;
+/** Longueur maximale d'une chaîne parcourue (JoJo en compte déjà 10). */
+const MAX_CHAIN = 20;
+/** JoJo's Bizarre Adventure, la série de 2012 : début de la chaîne complète de JoJo sur AniList. */
+export const JOJO_TV_ID = 14719;
 
 export interface SeasonInfo {
   id: number;
@@ -27,9 +36,23 @@ export interface SeasonInfo {
   image: string;
 }
 
+/** Une partie de JoJo : un « anime complet » à elle seule. */
+export interface FranchisePart {
+  rootId: number;
+  /** « Partie 3 : Stardust Crusaders » */
+  label: string;
+  /** « JoJo’s Bizarre Adventure – Partie 3 : Stardust Crusaders » (titre enregistré avec le top). */
+  title: string;
+  seasons: SeasonInfo[];
+}
+
 export interface Franchise {
   rootId: number;
   seasons: SeasonInfo[];
+  /** Titre imposé (une partie de JoJo) ; sinon, titre de la première saison. */
+  title?: string;
+  /** JoJo : toutes les parties, dans l'ordre. */
+  parts?: FranchisePart[];
 }
 
 interface RawNode {
@@ -101,7 +124,7 @@ export async function walkChain(startId: number, known: Map<number, KnownNode>, 
     (await edgesOf(id)).find((e) => e.relationType === 'PREQUEL' && e.type === 'ANIME' && BACK_FORMATS.has(e.format ?? '') && !avoid.has(e.id));
   let root = startId;
   const back = new Set([root]);
-  for (let i = 0; i < MAX_SEASONS; i += 1) {
+  for (let i = 0; i < MAX_CHAIN; i += 1) {
     let prev = await tvPrequel(root, back);
     if (!prev) {
       // Film ou ONA entre deux saisons : on le traverse s'il est précédé d'une série TV.
@@ -118,14 +141,14 @@ export async function walkChain(startId: number, known: Map<number, KnownNode>, 
   const chain = [root];
   const queue = [root];
   const seen = new Set([root]);
-  while (queue.length && chain.length < MAX_SEASONS) {
+  while (queue.length && chain.length < MAX_CHAIN) {
     const id = queue.shift() as number;
     for (const e of await edgesOf(id)) {
       if (e.relationType !== 'SEQUEL' || e.type !== 'ANIME' || !FORWARD_FORMATS.has(e.format ?? '') || seen.has(e.id)) continue;
       seen.add(e.id);
       chain.push(e.id);
       queue.push(e.id);
-      if (chain.length >= MAX_SEASONS) break;
+      if (chain.length >= MAX_CHAIN) break;
     }
   }
   const seasons = chain
@@ -136,6 +159,17 @@ export async function walkChain(startId: number, known: Map<number, KnownNode>, 
   return { rootId: root, seasons };
 }
 
+/**
+ * JoJo : à partir de la chaîne complète, ne garde que la partie qui contient `startId`.
+ * Renvoie null si ce n'est pas JoJo ou si `startId` n'est pas dans la chaîne (une OVA à part).
+ */
+export function jojoPart(full: Franchise, startId: number): Franchise | null {
+  if (!full.seasons.some((s) => isJojoTitle(s.title))) return null;
+  const parts: FranchisePart[] = groupJojoParts(full.seasons).map(({ n, seasons }) => ({ rootId: seasons[0].id, label: jojoPartLabel(n), title: jojoPartTitle(n), seasons }));
+  const mine = parts.find((p) => p.seasons.some((s) => s.id === startId));
+  return mine ? { rootId: mine.rootId, seasons: mine.seasons, title: mine.title, parts } : null;
+}
+
 /** Saisons et films d'un anime, à partir de n'importe laquelle de ses saisons. */
 export async function getFranchise(id: number): Promise<Franchise> {
   const known = new Map<number, KnownNode>();
@@ -144,7 +178,12 @@ export async function getFranchise(id: number): Promise<Franchise> {
     if (data?.Media) collectNodes(data.Media, known);
     if (!known.get(mediaId)?.edges) known.set(mediaId, { info: known.get(mediaId)?.info ?? { id: mediaId, type: 'ANIME', title: `Œuvre ${mediaId}`, format: null, year: null, image: DEFAULT_COVER }, edges: [] });
   };
-  return walkChain(id, known, load);
+  const f = await walkChain(id, known, load);
+  if (!f.seasons.some((s) => isJojoTitle(s.title))) return f;
+  // JoJo : la chaîne complète part de la série de 2012 (depuis Steel Ball Run, la remontée
+  // s'arrête aux ONA de Stone Ocean) ; on la reprend de là, puis on garde la bonne partie.
+  const full = f.seasons.some((s) => s.id === JOJO_TV_ID) ? f : await walkChain(JOJO_TV_ID, known, load);
+  return jojoPart(full, id) ?? f;
 }
 
 const ROLE_RANK: Record<string, number> = { MAIN: 0, SUPPORTING: 1, BACKGROUND: 2 };

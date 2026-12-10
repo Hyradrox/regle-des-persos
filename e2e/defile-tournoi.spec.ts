@@ -22,9 +22,9 @@ test('défilé : top complet enregistré tout seul, anime suivant, passer, saiso
   await stage.getByRole('button', { name: /Zoro Roronoa/ }).click();
   await expect(stage.getByRole('heading', { level: 2 })).toHaveText("L'Attaque des Titans");
 
-  // La saison 2 est sautée ; « Passer » mène au bout de la liste.
+  // La saison 2 est sautée ; « Passer » mène à JoJo (et ses parties).
   await page.getByRole('button', { name: 'Passer cet anime' }).click();
-  await expect(page.getByText('Plus aucun anime dans cette liste.')).toBeVisible();
+  await expect(stage.getByRole('heading', { level: 2 })).toHaveText(/^JoJo’s Bizarre Adventure – Parties 1 et 2/);
 
   // Les tops sont bien enregistrés, dans l'ordre choisi.
   await open(page, '/tops');
@@ -112,4 +112,90 @@ test('anime complet : saisons réunies, personnages fusionnés, une saison renvo
   await expect(page.locator('main h1')).toHaveText("L'Attaque des Titans");
   await expect(page.getByText('Anime complet : 2 saisons et films réunis')).toBeVisible();
   await expect(page.locator('.char-card', { hasText: 'Eren Yeager' })).toHaveCount(1);
+});
+
+test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous JoJo dans le profil', async ({ page }) => {
+  await start(page, 'Sam');
+  await open(page, '/defile');
+  const stage = page.locator('.stage');
+  const title = stage.getByRole('heading', { level: 2 });
+  await page.locator('label[for="defile-1"]').click();
+  for (const name of ['Dragon Ball Z', 'One Piece', "L'Attaque des Titans"]) {
+    await expect(title).toHaveText(name);
+    await page.getByRole('button', { name: 'Passer cet anime' }).click();
+  }
+
+  // La liste donne d'abord une saison de la partie 4 : le défilé reprend JoJo dans l'ordre des parties.
+  await expect(title).toHaveText('JoJo’s Bizarre Adventure – Parties 1 et 2 : Phantom Blood et Battle Tendency');
+  await expect(stage.getByText('JoJo, partie par partie · 1 saison')).toBeVisible();
+  await expect(stage.locator('.pick-tile', { hasText: 'Jotaro Kujo' })).toHaveCount(0);
+  await stage.getByRole('button', { name: /Jonathan Joestar/ }).click();
+
+  await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 3 : Stardust Crusaders');
+  await expect(stage.getByText('JoJo, partie par partie · 2 saisons réunies')).toBeVisible();
+  await expect(stage.locator('.pick-tile', { hasText: 'Jotaro Kujo' })).toHaveCount(1); // dans les deux saisons
+  await expect(stage.locator('.pick-tile', { hasText: 'Iggy' })).toHaveCount(1);
+  await expectAccessible(page);
+  await stage.getByRole('button', { name: /Jotaro Kujo/ }).click();
+
+  await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 4 : Diamond is Unbreakable');
+  await expect(stage.getByRole('button', { name: /Jotaro Kujo/ })).toContainText('Déjà à vous');
+  await stage.getByRole('button', { name: /Josuke Higashikata/ }).click();
+  await expect(page.getByText('Plus aucun anime dans cette liste.')).toBeVisible();
+
+  // Profil : une seule carte JoJo, une section par partie, dans l'ordre.
+  await open(page, '/tops');
+  const card = page.locator('.jojo-top');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByRole('heading', { level: 3 })).toHaveText('JoJo’s Bizarre Adventure');
+  await expect(card.locator('.jojo-part-title a')).toHaveText(['Parties 1 et 2 : Phantom Blood et Battle Tendency', 'Partie 3 : Stardust Crusaders', 'Partie 4 : Diamond is Unbreakable']);
+  await expect(card.locator('.jojo-part').nth(1)).toContainText('Jotaro Kujo');
+  await expectAccessible(page);
+
+  // Pareil sur la page de Sam vue par un autre membre.
+  await switchTo(page, 'Robin');
+  await open(page, '/membre/demo-0002-sam');
+  await expect(page.locator('.jojo-top .jojo-part')).toHaveCount(3);
+
+  // Une saison renvoie à sa partie ; la page d'une partie montre les autres.
+  await open(page, '/anime/20799');
+  await expect(page.getByText(/Cette saison fait partie de JoJo’s Bizarre Adventure – Partie 3 : Stardust Crusaders/)).toBeVisible();
+  await page.getByRole('link', { name: /Choisir mes persos sur JoJo/ }).click();
+  await expect(page.locator('main h1')).toHaveText("JoJo's Bizarre Adventure: Stardust Crusaders");
+  await expect(page.locator('.part-current')).toHaveText('Partie 3 : Stardust Crusaders');
+  await expect(page.locator('.char-card', { hasText: 'Jotaro Kujo' })).toContainText('Pris par Sam');
+  await expectAccessible(page);
+  await page.getByRole('navigation', { name: 'JoJo, partie par partie' }).getByRole('link', { name: 'Partie 4 : Diamond is Unbreakable' }).click();
+  await expect(page.locator('main h1')).toHaveText("JoJo's Bizarre Adventure: Diamond is Unbreakable");
+});
+
+test('ordre des anime : les plus populaires pour tous, au choix seulement pour qui en a le droit', async ({ page }) => {
+  // Sam n'a pas le droit : pas de choix, même avec un ordre dans l'adresse.
+  await start(page, 'Sam');
+  const sorts: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().startsWith('https://graphql.anilist.co') && r.method() === 'POST') {
+      const v = (r.postDataJSON() as { variables?: { sort?: string[] } }).variables;
+      if (v?.sort) sorts.push(v.sort[0]);
+    }
+  });
+  await open(page, '/explorer?tri=SCORE_DESC');
+  await expect(page.locator('.media-card').first()).toBeVisible();
+  await expect(page.getByLabel('Classement')).toHaveCount(0);
+  await open(page, '/defile');
+  await page.getByText('Réglages').click();
+  await expect(page.getByText('Les anime passent du plus populaire au moins populaire.')).toBeVisible();
+  await expect(page.getByLabel('Ordre')).toHaveCount(0);
+  expect(sorts.length).toBeGreaterThan(0);
+  expect(new Set(sorts)).toEqual(new Set(['POPULARITY_DESC']));
+
+  // Alex a le droit (accordé par l'administrateur) : il choisit.
+  await switchTo(page, 'Alex');
+  await open(page, '/explorer');
+  await expect(page.getByLabel('Classement')).toHaveValue('POPULARITY_DESC');
+  await page.getByLabel('Classement').selectOption('SCORE_DESC');
+  await expect.poll(() => sorts.includes('SCORE_DESC')).toBe(true);
+  await open(page, '/defile');
+  await page.getByText('Réglages').click();
+  await expect(page.getByLabel('Ordre')).toBeVisible();
 });

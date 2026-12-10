@@ -67,7 +67,7 @@ Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** dem
 
 ## Après une mise à jour de l'application
 
-Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, ou le **droit de choisir l'ordre des anime**), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
 
 ## Au quotidien
 
@@ -79,6 +79,14 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
   where email = 'adresse@du.membre';
   ```
 
+- **Laisser un membre choisir l'ordre des anime** (sinon : les plus populaires d'abord, pour tout le monde). Dans **SQL Editor**, avec l'adresse de son compte :
+
+  ```sql
+  update public.profiles set can_sort = true
+  where id = (select id from auth.users where email = 'adresse@du.membre');
+  ```
+
+  Ou dans **Table Editor** › `profiles` : cochez `can_sort` sur sa ligne. Pour retirer le droit : `false`. Le membre recharge la page pour voir le choix « Classement » (Explorer) et « Ordre » (Défilé › Réglages). Personne ne peut se l'accorder depuis le site.
 - **Ajouter un membre** : étape 4.
 - **Retirer un membre** : *Authentication › Users › … › Delete user*. Ses personnages redeviennent libres, ses listes et ses duels sont supprimés.
 - **Voir les données** : *Table Editor*.

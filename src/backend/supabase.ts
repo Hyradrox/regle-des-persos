@@ -18,7 +18,8 @@ const nullableNum = (v: unknown) => (v === null || v === undefined ? null : Numb
 
 export function toMember(r: Row): Member {
   const id = str(r.id);
-  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id) };
+  // can_sort : colonne ajoutée plus tard ; absente d'une ancienne base, elle vaut « non ».
+  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id), canSort: r.can_sort === true };
 }
 
 export function toClaim(r: Row): Claim {

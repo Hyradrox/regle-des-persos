@@ -11,8 +11,9 @@ import type { Backend, LibraryInput } from './types';
 
 export const DEMO_KEY = 'regle-des-persos:demo:v1';
 
-export const DEMO_MEMBERS: { id: string; email: string; name: string }[] = [
-  { id: 'demo-0001-alex', email: 'alex@demo.local', name: 'Alex' },
+/** Alex peut choisir l'ordre des anime (comme le membre à qui l'administrateur l'accorde). */
+export const DEMO_MEMBERS: { id: string; email: string; name: string; canSort?: boolean }[] = [
+  { id: 'demo-0001-alex', email: 'alex@demo.local', name: 'Alex', canSort: true },
   { id: 'demo-0002-sam', email: 'sam@demo.local', name: 'Sam' },
   { id: 'demo-0003-charlie', email: 'charlie@demo.local', name: 'Charlie' },
   { id: 'demo-0004-robin', email: 'robin@demo.local', name: 'Robin' },
@@ -44,7 +45,7 @@ export function memoryStore(): KeyValueStore {
 function fresh(): DemoState {
   return {
     me: null,
-    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id) })),
+    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort) })),
     tops: [],
     claims: [],
     rankings: [],
@@ -158,7 +159,9 @@ export class DemoBackend implements Backend {
   // ---------- membres ----------
 
   async listMembers(): Promise<Member[]> {
-    return clone([...this.state.members].sort((a, b) => a.displayName.localeCompare(b.displayName)));
+    // Le droit de trier vient de DEMO_MEMBERS (et pas d'une ancienne démo enregistrée).
+    const canSort = (id: string) => Boolean(DEMO_MEMBERS.find((d) => d.id === id)?.canSort);
+    return clone([...this.state.members].map((m) => ({ ...m, canSort: canSort(m.id) })).sort((a, b) => a.displayName.localeCompare(b.displayName)));
   }
 
   async updateProfile(p: { displayName: string; avatarUrl: string | null }): Promise<void> {

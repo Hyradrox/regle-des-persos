@@ -13,14 +13,28 @@ export const MANGA = [
   { id: 30002, type: 'MANGA', title: { romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク' }, coverImage: { large: IMG('media/manga/cover/medium/bx30002.png') }, format: 'MANGA', startDate: { year: 1989 }, genres: ['Action', 'Drama'], averageScore: 93 },
 ];
 
-/** Liens entre saisons : L'Attaque des Titans saison 1 → saison 2. */
+/** Une saison 2 : fait partie de l'anime complet de la saison 1. */
+const SEQUEL = { id: 20958, type: 'ANIME', title: { romaji: 'Shingeki no Kyojin Season 2', english: 'Attack on Titan Season 2', native: null }, coverImage: { large: IMG('media/anime/cover/medium/bx20958.png') }, format: 'TV', startDate: { year: 2017 }, genres: ['Action'], averageScore: 84 };
+
+/** JoJo (début de la vraie chaîne AniList) : parties 1-2, partie 3 en deux saisons, partie 4. */
+const jojo = (id: number, english: string, year: number) => ({ id, type: 'ANIME', title: { romaji: english, english, native: null }, coverImage: { large: IMG(`media/anime/cover/medium/bx${id}.png`) }, format: 'TV', startDate: { year }, genres: ['Action', 'Adventure'], averageScore: 80 });
+export const JOJO = [
+  jojo(14719, "JoJo's Bizarre Adventure (TV)", 2012),
+  jojo(20474, "JoJo's Bizarre Adventure: Stardust Crusaders", 2014),
+  jojo(20799, "JoJo's Bizarre Adventure: Stardust Crusaders - Battle in Egypt", 2015),
+  jojo(21450, "JoJo's Bizarre Adventure: Diamond is Unbreakable", 2016),
+];
+
+/** Liens entre saisons : L'Attaque des Titans saison 1 → saison 2 ; JoJo, d'une saison à l'autre. */
 const LINKS: Record<number, { type: string; to: number }[]> = {
   16498: [{ type: 'SEQUEL', to: 20958 }],
   20958: [{ type: 'PREQUEL', to: 16498 }],
+  14719: [{ type: 'SEQUEL', to: 20474 }],
+  20474: [{ type: 'PREQUEL', to: 14719 }, { type: 'SEQUEL', to: 20799 }],
+  20799: [{ type: 'PREQUEL', to: 20474 }, { type: 'SEQUEL', to: 21450 }],
+  21450: [{ type: 'PREQUEL', to: 20799 }],
 };
-
-/** Une saison 2 : fait partie de l'anime complet de la saison 1. */
-const SEQUEL = { id: 20958, type: 'ANIME', title: { romaji: 'Shingeki no Kyojin Season 2', english: 'Attack on Titan Season 2', native: null }, coverImage: { large: IMG('media/anime/cover/medium/bx20958.png') }, format: 'TV', startDate: { year: 2017 }, genres: ['Action'], averageScore: 84 };
+const ALL_ANIME = [...ANIME, SEQUEL, ...JOJO];
 
 export const CHARACTERS: Record<number, { id: number; name: string; role: string }[]> = {
   16498: [
@@ -37,6 +51,22 @@ export const CHARACTERS: Record<number, { id: number; name: string; role: string
   21: [
     { id: 40, name: 'Luffy Monkey D.', role: 'MAIN' },
     { id: 62, name: 'Zoro Roronoa', role: 'MAIN' },
+  ],
+  14719: [
+    { id: 5129, name: 'Jonathan Joestar', role: 'MAIN' },
+    { id: 4004, name: 'Joseph Joestar', role: 'MAIN' },
+  ],
+  20474: [
+    { id: 4003, name: 'Jotaro Kujo', role: 'MAIN' },
+    { id: 4004, name: 'Joseph Joestar', role: 'MAIN' },
+  ],
+  20799: [
+    { id: 4003, name: 'Jotaro Kujo', role: 'MAIN' },
+    { id: 7224, name: 'Iggy', role: 'SUPPORTING' },
+  ],
+  21450: [
+    { id: 18587, name: 'Josuke Higashikata', role: 'MAIN' },
+    { id: 4003, name: 'Jotaro Kujo', role: 'SUPPORTING' },
   ],
 };
 
@@ -71,11 +101,11 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     stats.requests += 1;
     const { query, variables } = route.request().postDataJSON() as { query: string; variables: Record<string, unknown> };
     if (query.includes('Page(') && query.includes('relations')) {
-      // Défilé : une page d'anime avec leurs personnages (la saison 2 vient après sa saison 1).
-      const pool = [ANIME[0], ANIME[1], SEQUEL, ANIME[2]];
+      // Défilé : une page d'anime (la saison 2 vient avant sa saison 1 ; JoJo à la fin, saisons mêlées).
+      const pool = [ANIME[0], ANIME[1], SEQUEL, ANIME[2], JOJO[3], JOJO[0], JOJO[1], JOJO[2]];
       const media = (variables.page === 1 ? pool : []).map((m) => ({
         ...m,
-        relations: { edges: m.id === SEQUEL.id ? [{ relationType: 'PREQUEL', node: { type: 'ANIME', format: 'TV' } }] : [] },
+        relations: { edges: (LINKS[m.id] ?? []).map((l) => ({ relationType: l.type, node: { type: 'ANIME', format: ALL_ANIME.find((x) => x.id === l.to)?.format ?? 'TV' } })) },
         characters: { edges: (CHARACTERS[m.id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } })) },
       }));
       return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: Number(variables.page) }, media } } });
@@ -92,7 +122,7 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     }
     if (!query.includes('Page(') && query.includes('relations')) {
       // Chaîne des saisons : l'œuvre et ses liens sur 3 niveaux.
-      const all = [...ANIME, SEQUEL];
+      const all = ALL_ANIME;
       const nested = (id: number, depth: number): unknown => {
         const m = all.find((x) => x.id === id);
         return { id, type: 'ANIME', format: m?.format ?? 'TV', title: m?.title ?? { romaji: `Œuvre ${id}` }, coverImage: m?.coverImage ?? null, startDate: m?.startDate ?? null, ...(depth < 3 ? { relations: { edges: (LINKS[id] ?? []).map((l) => ({ relationType: l.type, node: nested(l.to, depth + 1) })) } } : {}) };
@@ -107,7 +137,7 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
       return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: 1 }, media } } });
     }
     const id = Number(variables.id);
-    const m = [...ANIME, ...MANGA, SEQUEL].find((x) => x.id === id);
+    const m = [...ALL_ANIME, ...MANGA].find((x) => x.id === id);
     if (query.includes('characters(')) {
       const edges = (CHARACTERS[id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } }));
       return json(route, { data: { Media: m ? { characters: { pageInfo: { hasNextPage: false, currentPage: 1 }, edges } } : null } });

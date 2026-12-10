@@ -1270,6 +1270,54 @@ select option {
 .season-list li + li {
   margin-top: 0.2rem;
 }
+
+/* ---------- JoJo : partie par partie ---------- */
+.part-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.part-list a,
+.part-current {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.part-current {
+  border-color: transparent;
+  background: var(--grad);
+  color: var(--on-primary);
+}
+.jojo-top {
+  grid-column: 1 / -1;
+}
+.jojo-part + .jojo-part {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+.jojo-part-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  font-size: 0.92rem;
+}
+.jojo-part-title a {
+  color: var(--text);
+}
 .two-cols {
   display: grid;
   gap: 0 1rem;

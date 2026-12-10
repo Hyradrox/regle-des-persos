@@ -51,6 +51,8 @@ export interface Member {
   displayName: string;
   avatarUrl: string | null;
   color: string;
+  /** Peut choisir l'ordre des anime (Explorer, Défilé) ; sinon, les plus populaires d'abord. */
+  canSort: boolean;
 }
 
 /** Personnage possédé : un personnage n'appartient qu'à une seule personne. */

@@ -1,74 +1,118 @@
 /** Mes tops : mes personnages (par anime) et mes listes Top 10 (anime, manga, tout confondu, par genre). */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useSession } from '../backend/context';
 import { GENRES } from '../domain/genres';
+import { isJojoTitle, jojoSection, JOJO_NAME } from '../domain/jojo';
 import { errorMessage, move, rankingKeyValid, rankingLabel, RANKING_SIZE } from '../domain/rules';
 import type { AnimeTop, Claim, MediaRef, MediaType, RankingEntry, RankingKey } from '../types';
-import { EmptyState, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
+import { EmptyState, ErrorBox, Loading, PageHeader, plural, Tabs } from '../ui/components/basics';
 import { useToast } from '../ui/components/feedback';
 import { MediaLine, MediaPicker } from '../ui/components/media';
 import { useData } from '../ui/useData';
 import { TopCharactersView } from './Tournoi';
 
-/** Personnages d'un membre, regroupés par anime (aussi utilisé sur la page d'un membre). */
+interface TopGroup {
+  animeId: number;
+  title: string;
+  image: string;
+  size: number | null;
+  claims: Claim[];
+}
+
+/** Les personnages d'un top : classés, puis la réserve. */
+function TopCharacters({ g }: { g: TopGroup }) {
+  const ranked = g.claims.filter((c) => c.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+  const reserve = g.claims.filter((c) => c.rank === null);
+  if (!ranked.length && !reserve.length) return <p className="small muted">Top choisi, aucun personnage encore.</p>;
+  return (
+    <ol className="char-row">
+      {ranked.map((c) => (
+        <li key={c.characterId}>
+          <span className="rank-badge">{c.rank}</span>
+          <img src={c.characterImage} alt="" width={70} height={98} loading="lazy" />
+          <span>{c.characterName}</span>
+        </li>
+      ))}
+      {reserve.map((c) => (
+        <li key={c.characterId} className="reserve">
+          <span className="rank-badge">R</span>
+          <img src={c.characterImage} alt="" width={70} height={98} loading="lazy" />
+          <span>
+            {c.characterName} <span className="small muted">(réserve)</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** JoJo : une seule carte, avec les personnages de chaque partie. */
+function JojoCard({ groups }: { groups: TopGroup[] }) {
+  const parts = groups.map((g) => ({ g, ...jojoSection(g.title) })).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+  const count = groups.reduce((n, g) => n + g.claims.length, 0);
+  return (
+    <section className="card anime-top jojo-top" aria-labelledby="at-jojo">
+      <div className="anime-top-head">
+        <img src={parts[0].g.image} alt="" width={46} height={65} loading="lazy" />
+        <h3 id="at-jojo">{JOJO_NAME}</h3>
+        <span className="tag">
+          {plural(parts.length, 'partie', 'parties')} · {plural(count, 'perso', 'persos')}
+        </span>
+      </div>
+      {parts.map(({ g, label }) => (
+        <section key={g.animeId} className="jojo-part" aria-labelledby={`at-${g.animeId}`}>
+          <h4 id={`at-${g.animeId}`} className="jojo-part-title">
+            <Link to={`/anime/${g.animeId}`}>{label}</Link>
+            {g.size ? <span className="tag">Top {g.size}</span> : null}
+          </h4>
+          <TopCharacters g={g} />
+        </section>
+      ))}
+    </section>
+  );
+}
+
+/**
+ * Personnages d'un membre, regroupés par anime (aussi utilisé sur la page d'un membre).
+ * Les parties de JoJo sont réunies dans une seule carte.
+ */
 export function CharacterTops({ claims, tops, editable }: { claims: Claim[]; tops: AnimeTop[]; editable: boolean }) {
-  const groups = new Map<number, { title: string; image: string; size: number | null; claims: Claim[] }>();
-  for (const t of tops) groups.set(t.animeId, { title: t.animeTitle, image: t.animeImage, size: t.size, claims: [] });
+  const groups = new Map<number, TopGroup>();
+  for (const t of tops) groups.set(t.animeId, { animeId: t.animeId, title: t.animeTitle, image: t.animeImage, size: t.size, claims: [] });
   for (const c of claims) {
-    const g = groups.get(c.animeId) ?? { title: c.animeTitle, image: c.animeImage, size: null, claims: [] };
+    const g = groups.get(c.animeId) ?? { animeId: c.animeId, title: c.animeTitle, image: c.animeImage, size: null, claims: [] };
     g.claims.push(c);
     groups.set(c.animeId, g);
   }
-  const list = [...groups.entries()].filter(([, g]) => g.claims.length || editable).sort((a, b) => a[1].title.localeCompare(b[1].title));
-  if (!list.length) {
+  const shown = [...groups.values()].filter((g) => g.claims.length || editable);
+  if (!shown.length) {
     return (
       <EmptyState action={editable ? <Link className="btn btn-primary" to="/explorer">Explorer les anime</Link> : undefined}>
         {editable ? 'Aucun personnage pour l’instant. Ouvrez un anime, choisissez la taille de votre top, puis vos personnages.' : 'Aucun personnage pour l’instant.'}
       </EmptyState>
     );
   }
-  return (
-    <div className="anime-tops">
-      {list.map(([animeId, g]) => {
-        const ranked = g.claims.filter((c) => c.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-        const reserve = g.claims.filter((c) => c.rank === null);
-        return (
-          <section key={animeId} className="card anime-top" aria-labelledby={`at-${animeId}`}>
-            <div className="anime-top-head">
-              <img src={g.image} alt="" width={46} height={65} loading="lazy" />
-              <h3 id={`at-${animeId}`}>
-                <Link to={`/anime/${animeId}`}>{g.title}</Link>
-              </h3>
-              {g.size ? <span className="tag">Top {g.size}</span> : null}
-            </div>
-            {ranked.length || reserve.length ? (
-              <ol className="char-row">
-                {ranked.map((c) => (
-                  <li key={c.characterId}>
-                    <span className="rank-badge">{c.rank}</span>
-                    <img src={c.characterImage} alt="" width={70} height={98} loading="lazy" />
-                    <span>{c.characterName}</span>
-                  </li>
-                ))}
-                {reserve.map((c) => (
-                  <li key={c.characterId} className="reserve">
-                    <span className="rank-badge">R</span>
-                    <img src={c.characterImage} alt="" width={70} height={98} loading="lazy" />
-                    <span>
-                      {c.characterName} <span className="small muted">(réserve)</span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="small muted">Top choisi, aucun personnage encore.</p>
-            )}
-          </section>
-        );
-      })}
-    </div>
-  );
+  const jojo = shown.filter((g) => isJojoTitle(g.title));
+  const cards: { title: string; node: ReactNode }[] = shown
+    .filter((g) => !isJojoTitle(g.title))
+    .map((g) => ({
+      title: g.title,
+      node: (
+        <section key={g.animeId} className="card anime-top" aria-labelledby={`at-${g.animeId}`}>
+          <div className="anime-top-head">
+            <img src={g.image} alt="" width={46} height={65} loading="lazy" />
+            <h3 id={`at-${g.animeId}`}>
+              <Link to={`/anime/${g.animeId}`}>{g.title}</Link>
+            </h3>
+            {g.size ? <span className="tag">Top {g.size}</span> : null}
+          </div>
+          <TopCharacters g={g} />
+        </section>
+      ),
+    }));
+  if (jojo.length) cards.push({ title: JOJO_NAME, node: <JojoCard key="jojo" groups={jojo} /> });
+  return <div className="anime-tops">{cards.sort((a, b) => a.title.localeCompare(b.title)).map((c) => c.node)}</div>;
 }
 
 /** Une liste Top 10 en lecture (page d'un membre). */
