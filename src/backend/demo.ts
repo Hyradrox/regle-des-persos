@@ -5,7 +5,8 @@
  */
 import { GAME_IDS } from '../domain/games';
 import { ACTIVE_DUEL, GameError, IMAGE_PREFIX, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, TOP_SIZES, validName } from '../domain/rules';
-import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import { DEFAULT_FRAME, validFrame, validImageUrl, validMenuImages } from '../domain/profile';
+import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
 
@@ -45,7 +46,7 @@ export function memoryStore(): KeyValueStore {
 function fresh(): DemoState {
   return {
     me: null,
-    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort) })),
+    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {} })),
     tops: [],
     claims: [],
     rankings: [],
@@ -161,15 +162,30 @@ export class DemoBackend implements Backend {
   async listMembers(): Promise<Member[]> {
     // Le droit de trier vient de DEMO_MEMBERS (et pas d'une ancienne démo enregistrée).
     const canSort = (id: string) => Boolean(DEMO_MEMBERS.find((d) => d.id === id)?.canSort);
-    return clone([...this.state.members].map((m) => ({ ...m, canSort: canSort(m.id) })).sort((a, b) => a.displayName.localeCompare(b.displayName)));
+    // Une démo enregistrée avant la personnalisation : valeurs par défaut.
+    return clone(
+      [...this.state.members]
+        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, canSort: canSort(m.id) }))
+        .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    );
   }
 
-  async updateProfile(p: { displayName: string; avatarUrl: string | null }): Promise<void> {
+  async updateProfile(p: ProfilePatch): Promise<void> {
     const u = this.uid();
-    if (!validName(p.displayName)) throw new GameError('nom_invalide');
-    if (p.avatarUrl !== null && !validImage(p.avatarUrl)) throw new GameError('donnees_invalides');
+    // Mêmes limites que les contraintes de la table profiles.
+    if (p.displayName !== undefined && !validName(p.displayName)) throw new GameError('nom_invalide');
+    if (p.avatarUrl !== undefined && p.avatarUrl !== null && !validImage(p.avatarUrl)) throw new GameError('profil_invalide');
+    if (p.avatarFrame && !validFrame(p.avatarFrame)) throw new GameError('profil_invalide');
+    if (p.banner && (!validImageUrl(p.banner.url) || !Number.isInteger(p.banner.y) || p.banner.y < 0 || p.banner.y > 100)) throw new GameError('profil_invalide');
+    if (p.menuImages && !validMenuImages(p.menuImages)) throw new GameError('profil_invalide');
     const m = this.state.members.find((x) => x.id === u);
-    if (m) Object.assign(m, { displayName: p.displayName.trim(), avatarUrl: p.avatarUrl });
+    if (m) {
+      if (p.displayName !== undefined) m.displayName = p.displayName.trim();
+      if (p.avatarUrl !== undefined) m.avatarUrl = p.avatarUrl;
+      if (p.avatarFrame) m.avatarFrame = { ...p.avatarFrame };
+      if (p.banner !== undefined) m.banner = p.banner ? { ...p.banner } : null;
+      if (p.menuImages !== undefined) m.menuImages = { ...p.menuImages };
+    }
     this.save();
   }
 

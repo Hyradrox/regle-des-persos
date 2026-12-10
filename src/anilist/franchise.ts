@@ -10,8 +10,11 @@
  * Une requête suit les liens sur 3 niveaux ; les longues séries en demandent 2 ou 3, puis tout est
  * en cache une semaine. Fonctions pures testées dans tests/franchise.test.ts.
  *
+ * Manga : les personnages du manga (ou du light novel) d'origine sont ajoutés à ceux de l'anime,
+ * pour pouvoir choisir aussi ceux qu'on ne voit que dans les scans.
+ *
  * Exception : JoJo's Bizarre Adventure n'est pas réuni en un seul anime mais découpé par partie
- * (voir src/domain/jojo.ts).
+ * (voir src/domain/jojo.ts) ; chaque partie a son manga.
  */
 import { groupJojoParts, isJojoTitle, jojoPartLabel, jojoPartTitle } from '../domain/jojo';
 import type { CharacterNode, Page } from '../types';
@@ -34,6 +37,8 @@ export interface SeasonInfo {
   format: string | null;
   year: number | null;
   image: string;
+  /** Manga (ou light novel) d'origine de cette saison. */
+  sourceIds?: number[];
 }
 
 /** Une partie de JoJo : un « anime complet » à elle seule. */
@@ -49,6 +54,8 @@ export interface FranchisePart {
 export interface Franchise {
   rootId: number;
   seasons: SeasonInfo[];
+  /** Manga d'origine : leurs personnages s'ajoutent à ceux des saisons. */
+  sources?: SeasonInfo[];
   /** Titre imposé (une partie de JoJo) ; sinon, titre de la première saison. */
   title?: string;
   /** JoJo : toutes les parties, dans l'ordre. */
@@ -80,7 +87,8 @@ const CHAIN_QUERY = `query ($id: Int) {
 }`;
 
 interface KnownNode {
-  info: SeasonInfo & { type: string };
+  /** `names` : titres romaji et anglais normalisés (pour reconnaître le bon manga d'origine). */
+  info: SeasonInfo & { type: string; names: string[] };
   /** Liens connus (absents pour les nœuds du dernier niveau de la requête). */
   edges?: { relationType: string; id: number; type: string; format: string | null }[];
 }
@@ -97,6 +105,7 @@ export function collectNodes(root: RawNode, known: Map<number, KnownNode>): void
       id: n.id,
       type: n.type,
       title: n.title ? displayTitle(n.title) : (prev?.info.title ?? `Œuvre ${n.id}`),
+      names: n.title ? [n.title.romaji, n.title.english].filter((t): t is string => Boolean(t)).map(normalizeTitle) : (prev?.info.names ?? []),
       format: n.format ?? null,
       year: n.startDate?.year ?? prev?.info.year ?? null,
       image: safeImage(n.coverImage?.large ?? n.coverImage?.medium, prev?.info.image ?? DEFAULT_COVER),
@@ -155,8 +164,62 @@ export async function walkChain(startId: number, known: Map<number, KnownNode>, 
     .map((id, order) => ({ order, info: known.get(id)?.info }))
     .filter((x): x is { order: number; info: KnownNode['info'] } => Boolean(x.info))
     .sort((a, b) => (a.info.year ?? 9999) - (b.info.year ?? 9999) || a.order - b.order)
-    .map(({ info }) => ({ id: info.id, title: info.title, format: info.format, year: info.year, image: info.image }));
-  return { rootId: root, seasons };
+    .map(({ info }) => ({ ...toSeason(info), sourceIds: pickSources(info, known) }));
+  const sourceIds = [...new Set(seasons.flatMap((s) => s.sourceIds))];
+  const sources = sourceIds.map((id) => known.get(id)?.info).filter((x): x is KnownNode['info'] => Boolean(x)).map(toSeason);
+  return { rootId: root, seasons, sources };
+}
+
+const toSeason = (info: KnownNode['info']): SeasonInfo => ({ id: info.id, title: info.title, format: info.format, year: info.year, image: info.image });
+
+/** « Shingeki no Kyojin Season 2 » → « shingekinokyojinseason2 » (comparaison de titres). */
+export function normalizeTitle(t: string): string {
+  return t
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/** Deux titres commencent pareil (au moins 5 lettres, ou tout le plus court). */
+function similar(a: string[], b: string[]): boolean {
+  return a.some((x) =>
+    b.some((y) => {
+      let i = 0;
+      while (i < x.length && i < y.length && x[i] === y[i]) i += 1;
+      return i > 0 && i >= Math.min(5, x.length, y.length);
+    }),
+  );
+}
+
+/**
+ * Manga d'origine d'une saison (liens « SOURCE ») : les manga au titre proche, sinon le seul manga
+ * lié ; à défaut, le light novel. On écarte les recueils et one shots (One Piece : « WANTED! »…).
+ */
+export function pickSources(season: { id: number; names: string[] }, known: Map<number, KnownNode>): number[] {
+  const candidates = (known.get(season.id)?.edges ?? []).filter((e) => e.relationType === 'SOURCE' && e.type === 'MANGA');
+  for (const format of ['MANGA', 'NOVEL']) {
+    const list = candidates.filter((e) => e.format === format && known.has(e.id));
+    const close = list.filter((e) => similar(season.names, known.get(e.id)?.info.names ?? []));
+    const chosen = close.length ? close : list.length === 1 ? list : [];
+    if (chosen.length) return chosen.slice(0, 3).map((e) => e.id);
+  }
+  return [];
+}
+
+/** Œuvres dont on réunit les personnages : les saisons, puis le manga d'origine. */
+export function characterMediaIds(f: Pick<Franchise, 'seasons' | 'sources'>): number[] {
+  const sources = (f.sources ?? []).slice(0, 3).map((s) => s.id);
+  return [...f.seasons.slice(0, MAX_SEASONS - sources.length).map((s) => s.id), ...sources];
+}
+
+/** « 6 saisons et films », « avec le manga »… pour présenter un anime complet. */
+export function franchiseSummary(f: Pick<Franchise, 'seasons' | 'sources'>): { seasons: string | null; manga: string | null } {
+  const n = f.seasons.length;
+  const books = f.sources ?? [];
+  return {
+    seasons: n > 1 ? `${n} saisons et films` : null,
+    manga: books.length ? (books.every((b) => b.format === 'NOVEL') ? 'avec le light novel' : 'avec le manga') : null,
+  };
 }
 
 /**
@@ -167,17 +230,25 @@ export function jojoPart(full: Franchise, startId: number): Franchise | null {
   if (!full.seasons.some((s) => isJojoTitle(s.title))) return null;
   const parts: FranchisePart[] = groupJojoParts(full.seasons).map(({ n, seasons }) => ({ rootId: seasons[0].id, label: jojoPartLabel(n), title: jojoPartTitle(n), seasons }));
   const mine = parts.find((p) => p.seasons.some((s) => s.id === startId));
-  return mine ? { rootId: mine.rootId, seasons: mine.seasons, title: mine.title, parts } : null;
+  if (!mine) return null;
+  // Chaque partie garde son propre manga (Stardust Crusaders, Steel Ball Run…).
+  const ids = new Set(mine.seasons.flatMap((s) => s.sourceIds ?? []));
+  return { rootId: mine.rootId, seasons: mine.seasons, sources: (full.sources ?? []).filter((s) => ids.has(s.id)), title: mine.title, parts };
+}
+
+/** Charge une œuvre et ses liens (3 niveaux) dans `known`. */
+function loader(known: Map<number, KnownNode>) {
+  return async (mediaId: number) => {
+    const data = await gql<{ Media: RawNode | null } | null>('chaine', CHAIN_QUERY, { id: mediaId }, WEEK);
+    if (data?.Media) collectNodes(data.Media, known);
+    if (!known.get(mediaId)?.edges) known.set(mediaId, { info: known.get(mediaId)?.info ?? { id: mediaId, type: 'ANIME', title: `Œuvre ${mediaId}`, format: null, year: null, image: DEFAULT_COVER, names: [] }, edges: [] });
+  };
 }
 
 /** Saisons et films d'un anime, à partir de n'importe laquelle de ses saisons. */
 export async function getFranchise(id: number): Promise<Franchise> {
   const known = new Map<number, KnownNode>();
-  const load = async (mediaId: number) => {
-    const data = await gql<{ Media: RawNode | null } | null>('chaine', CHAIN_QUERY, { id: mediaId }, WEEK);
-    if (data?.Media) collectNodes(data.Media, known);
-    if (!known.get(mediaId)?.edges) known.set(mediaId, { info: known.get(mediaId)?.info ?? { id: mediaId, type: 'ANIME', title: `Œuvre ${mediaId}`, format: null, year: null, image: DEFAULT_COVER }, edges: [] });
-  };
+  const load = loader(known);
   const f = await walkChain(id, known, load);
   if (!f.seasons.some((s) => isJojoTitle(s.title))) return f;
   // JoJo : la chaîne complète part de la série de 2012 (depuis Steel Ball Run, la remontée
@@ -237,4 +308,20 @@ export function franchiseTitle(title: string): string {
   if (!m) return title;
   const rest = m[1].trim();
   return rest.charAt(0).toLocaleUpperCase('fr') + rest.slice(1);
+}
+
+/**
+ * Manga : l'anime complet qui l'adapte (la première série TV, sinon la plus ancienne adaptation).
+ * Ses personnages s'y choisissent, avec ceux du manga. Null si aucun anime ne l'adapte.
+ */
+export async function animeOfManga(mangaId: number): Promise<Franchise | null> {
+  const known = new Map<number, KnownNode>();
+  await loader(known)(mangaId);
+  const tv = (f: string | null) => (f === 'TV' || f === 'TV_SHORT' ? 0 : 1);
+  const best = (known.get(mangaId)?.edges ?? [])
+    .filter((e) => e.relationType === 'ADAPTATION' && e.type === 'ANIME' && FORWARD_FORMATS.has(e.format ?? ''))
+    .map((e) => known.get(e.id)?.info)
+    .filter((x): x is KnownNode['info'] => Boolean(x))
+    .sort((a, b) => tv(a.format) - tv(b.format) || (a.year ?? 9999) - (b.year ?? 9999))[0];
+  return best ? getFranchise(best.id) : null;
 }

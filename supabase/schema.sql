@@ -66,6 +66,34 @@ immutable
 set search_path = ''
 as $$ select u ~ '^https://s4\.anilist\.co/[^\s"''<>]+$' and char_length(u) <= 500 $$;
 
+-- Images du menu : {"defile": "https://s4.anilist.co/…", …}, au plus 12 sections, images AniList.
+create or replace function public.valid_menu_images(m jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when jsonb_typeof(m) <> 'object' then false
+    else (select count(*) from jsonb_object_keys(m)) <= 12
+      and not exists (
+        select 1 from jsonb_each(m) as e
+        where e.key !~ '^[a-z]{1,20}$' or jsonb_typeof(e.value) <> 'string' or not public.valid_image(e.value #>> '{}')
+      )
+  end
+$$;
+
+-- Personnalisation du profil (modifiable par chacun pour lui-même, voir les droits plus bas) :
+--   cadrage de l'avatar : point visé (x, y en %) et zoom (100 à 300 %) ;
+--   bannière : image AniList et position verticale (en %) ;
+--   images du menu : un personnage à la place de l'icône de chaque section.
+alter table public.profiles add column if not exists avatar_x smallint not null default 50 check (avatar_x between 0 and 100);
+alter table public.profiles add column if not exists avatar_y smallint not null default 0 check (avatar_y between 0 and 100);
+alter table public.profiles add column if not exists avatar_zoom smallint not null default 100 check (avatar_zoom between 100 and 300);
+alter table public.profiles add column if not exists banner_url text check (banner_url is null or public.valid_image(banner_url));
+alter table public.profiles add column if not exists banner_y smallint not null default 30 check (banner_y between 0 and 100);
+alter table public.profiles add column if not exists menu_images jsonb check (menu_images is null or public.valid_menu_images(menu_images));
+
 -- ---------------------------------------------------------------------------------------
 -- Tops de personnages par anime
 -- ---------------------------------------------------------------------------------------
@@ -625,8 +653,8 @@ begin
 end;
 $$;
 
--- Profil : chacun modifie son pseudo et son avatar.
-grant update (display_name, avatar_url) on table public.profiles to authenticated;
+-- Profil : chacun modifie son pseudo, son avatar et sa personnalisation (pas le droit can_sort).
+grant update (display_name, avatar_url, avatar_x, avatar_y, avatar_zoom, banner_url, banner_y, menu_images) on table public.profiles to authenticated;
 drop policy if exists "profil_modification" on public.profiles;
 create policy "profil_modification" on public.profiles for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
@@ -647,6 +675,8 @@ revoke execute on function public.require_user() from public, anon, authenticate
 revoke execute on function public.character_locked(integer) from public, anon, authenticated;
 revoke execute on function public.valid_image(text) from public, anon;
 grant execute on function public.valid_image(text) to authenticated;
+revoke execute on function public.valid_menu_images(jsonb) from public, anon;
+grant execute on function public.valid_menu_images(jsonb) to authenticated;
 
 do $$
 declare

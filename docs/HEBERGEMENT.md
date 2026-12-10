@@ -67,7 +67,7 @@ Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** dem
 
 ## Après une mise à jour de l'application
 
-Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, ou le **droit de choisir l'ordre des anime**), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, ou la **personnalisation du profil** : cadrage de l'avatar, bannière, menu), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
 
 ## Au quotidien
 
@@ -87,6 +87,8 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
   ```
 
   Ou dans **Table Editor** › `profiles` : cochez `can_sort` sur sa ligne. Pour retirer le droit : `false`. Le membre recharge la page pour voir le choix « Classement » (Explorer) et « Ordre » (Défilé › Réglages). Personne ne peut se l'accorder depuis le site.
+
+  Si Supabase répond `column "can_sort" does not exist`, le script n'a pas encore été relancé : faites d'abord « Après une mise à jour » ci-dessus.
 - **Ajouter un membre** : étape 4.
 - **Retirer un membre** : *Authentication › Users › … › Delete user*. Ses personnages redeviennent libres, ses listes et ses duels sont supprimés.
 - **Voir les données** : *Table Editor*.

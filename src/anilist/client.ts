@@ -47,7 +47,7 @@ const DETAIL_QUERY = `query ($id: Int) {
 ${MEDIA_CARD}`;
 
 const DEFILE_QUERY = `query ($page: Int, $sort: [MediaSort], $genre: String) {
-  Page(page: $page, perPage: 10) {
+  Page(page: $page, perPage: 50) {
     pageInfo { hasNextPage currentPage }
     media(type: ANIME, sort: $sort, genre: $genre, isAdult: false, format_in: [TV, TV_SHORT, MOVIE, ONA, OVA]) {
       ...card
@@ -253,7 +253,7 @@ export function isTvSequel(edges: { relationType: string; node: { type: string; 
   return (edges ?? []).some((e) => e.relationType === 'PREQUEL' && e.node.type === 'ANIME' && (e.node.format === 'TV' || e.node.format === 'TV_SHORT'));
 }
 
-/** Page du défilé : 10 anime (leurs personnages se chargent ensuite, toutes saisons réunies). */
+/** Page du défilé : 50 anime (leurs personnages se chargent ensuite, toutes saisons réunies). */
 export async function defilePage(p: { page: number; sort: MediaSort; genre?: string }): Promise<Page<DefileAnime>> {
   const data = await gql<DefileData>('defile', DEFILE_QUERY, { page: p.page, sort: [p.sort], genre: p.genre || undefined }, 6 * HOUR);
   return {

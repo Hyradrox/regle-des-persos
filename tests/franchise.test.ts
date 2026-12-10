@@ -1,7 +1,7 @@
 /** Anime complet : chaîne des saisons et fusion des personnages. */
 import { describe, expect, it, vi } from 'vitest';
 import { clearAniListCache, resetRateLimitForTests } from '../src/anilist/client';
-import { collectNodes, franchiseCharacters, franchiseCharactersQuery, franchiseTitle, mergeCharacters, walkChain } from '../src/anilist/franchise';
+import { characterMediaIds, collectNodes, franchiseCharacters, franchiseCharactersQuery, franchiseSummary, franchiseTitle, mergeCharacters, walkChain } from '../src/anilist/franchise';
 import type { CharacterNode } from '../src/types';
 
 type Edge = { relationType: string; to: number };
@@ -110,5 +110,44 @@ describe('fusion des personnages', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
     expect(franchiseCharactersQuery(3).match(/Media\(id:/g)).toHaveLength(3);
+  });
+});
+
+describe('manga d’origine', () => {
+  type Raw = Parameters<typeof collectNodes>[0];
+  const work = (id: number, type: string, format: string, romaji: string, edges: { relationType: string; node: Raw }[] = []): Raw => ({ id, type, format, title: { romaji }, startDate: { year: 2000 }, relations: { edges } });
+  const source = (node: Raw) => ({ relationType: 'SOURCE', node });
+
+  it('garde le manga au titre proche ; écarte recueil, light novel annexe et one shot (One Piece)', async () => {
+    const known = new Map();
+    const root = work(21, 'ANIME', 'TV', 'ONE PIECE', [
+      source(work(96427, 'MANGA', 'NOVEL', 'ONE PIECE: Loguetown-hen')),
+      source(work(30013, 'MANGA', 'MANGA', 'ONE PIECE')),
+      source(work(30793, 'MANGA', 'MANGA', 'WANTED! Oda Eiichiro Tanpenshuu')),
+      source(work(134184, 'MANGA', 'ONE_SHOT', 'Romance Dawn')),
+    ]);
+    const f = await walkChain(21, known, async () => collectNodes(root, known));
+    expect(f.sources?.map((s) => s.id)).toEqual([30013]);
+    expect(f.seasons[0].sourceIds).toEqual([30013]);
+    expect(franchiseSummary(f)).toEqual({ seasons: null, manga: 'avec le manga' });
+    expect(characterMediaIds(f)).toEqual([21, 30013]);
+  });
+
+  it('un seul manga lié, même au titre différent : gardé ; sinon le light novel', async () => {
+    const known = new Map();
+    const a = work(1, 'ANIME', 'TV', 'Demon Slayer', [source(work(2, 'MANGA', 'MANGA', 'Kimetsu no Yaiba'))]);
+    expect((await walkChain(1, known, async () => collectNodes(a, known))).sources?.map((s) => s.id)).toEqual([2]);
+    const known2 = new Map();
+    const b = work(3, 'ANIME', 'TV', 'Re:Zero kara Hajimeru Isekai Seikatsu', [source(work(4, 'MANGA', 'NOVEL', 'Re:Zero kara Hajimeru Isekai Seikatsu'))]);
+    const f = await walkChain(3, known2, async () => collectNodes(b, known2));
+    expect(f.sources?.map((s) => s.id)).toEqual([4]);
+    expect(franchiseSummary(f).manga).toBe('avec le light novel');
+  });
+
+  it('au plus 12 œuvres par requête : les saisons d’abord, puis le manga', () => {
+    const seasons = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, title: `S${i}`, format: 'TV', year: 2000 + i, image: '' }));
+    const ids = characterMediaIds({ seasons, sources: [{ id: 99, title: 'M', format: 'MANGA', year: 1990, image: '' }] });
+    expect(ids).toHaveLength(12);
+    expect(ids[11]).toBe(99);
   });
 });

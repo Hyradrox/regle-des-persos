@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../backend/context';
 import { rankingLabel } from '../domain/rules';
 import type { RankingKey } from '../types';
-import { Avatar, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
+import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner, Tabs } from '../ui/components/basics';
 import { useData } from '../ui/useData';
 import { TopCharactersView } from './Tournoi';
 import { LibraryFilters, LibraryList, librarySummary, useLibraryFilters } from './Library';
@@ -37,6 +37,7 @@ export default function MemberPage() {
 
   return (
     <>
+      <ProfileBanner banner={member.banner} />
       <div className="member-head">
         <Avatar member={member} size={72} />
         <PageHeader title={member.id === me.id ? `${member.displayName} (vous)` : member.displayName} subtitle={data.data ? librarySummary(data.data.library) : undefined} />

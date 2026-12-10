@@ -5,7 +5,7 @@
  *   que Supabase n'est pas configuré et par les tests de bout en bout.
  * Les règles (personnage unique, duels) sont appliquées par la base en ligne, et reproduites en démo.
  */
-import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, LibraryStatus, Me, MediaRef, Member, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, LibraryStatus, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 
 export interface LibraryInput extends MediaRef {
   status: LibraryStatus;
@@ -25,7 +25,8 @@ export interface Backend {
 
   // Membres
   listMembers(): Promise<Member[]>;
-  updateProfile(p: { displayName: string; avatarUrl: string | null }): Promise<void>;
+  /** Pseudo, avatar et son cadrage, bannière, images du menu : seuls les champs donnés changent. */
+  updateProfile(p: ProfilePatch): Promise<void>;
 
   // Personnages et tops par anime
   claimsForAnime(animeId: number): Promise<Claim[]>;

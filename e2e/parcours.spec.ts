@@ -142,8 +142,64 @@ test('profil : pseudo et avatar visibles par la famille', async ({ page }) => {
   await page.getByLabel('Nom affiché pour la famille').fill('Robin le pirate');
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByText('Pseudo enregistré.')).toBeVisible();
-  await page.getByRole('button', { name: /Luffy Monkey D\./ }).click();
-  await expect(page.getByRole('button', { name: /Luffy Monkey D\./ })).toHaveAttribute('aria-pressed', 'true');
+  const avatar = page.getByRole('region', { name: 'Avatar' });
+  await avatar.getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await expect(avatar.getByRole('button', { name: /Luffy Monkey D\./ })).toHaveAttribute('aria-pressed', 'true');
   await open(page, '/famille');
   await expect(page.locator('.member-card', { hasText: 'Robin le pirate' })).toContainText('1 personnage');
+});
+
+test('profil : avatar recadré, bannière et menu avec ses personnages, vus par la famille', async ({ page }) => {
+  await start(page, 'Robin');
+  await open(page, '/anime/21');
+  await page.locator('label[for="top-3"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Luffy Monkey D.' }).click();
+  await page.getByRole('button', { name: 'Prendre (n°2) Zoro Roronoa' }).click();
+  await expect(page.getByText('Zoro Roronoa est à vous !')).toBeVisible();
+
+  await open(page, '/profil');
+  await page.getByRole('region', { name: 'Avatar' }).getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await expect(page.getByText('Luffy Monkey D. est votre avatar.')).toBeVisible();
+
+  // Recadrer : zoom et point visé, puis enregistrer.
+  const frame = page.getByRole('region', { name: 'Recadrer mon avatar' });
+  await expect(frame.getByRole('button', { name: 'Enregistrer le cadrage' })).toBeDisabled();
+  await frame.getByLabel(/Zoom/).fill('180');
+  await frame.getByLabel(/Haut ↕ bas/).fill('25');
+  await frame.getByRole('button', { name: 'Enregistrer le cadrage' }).click();
+  await expect(page.getByText('Cadrage enregistré.')).toBeVisible();
+  await expect(page.locator('.topbar .avatar-photo img')).toHaveAttribute('style', /scale\(1\.8\)/);
+
+  // Bannière : un de ses personnages, placé plus bas.
+  const banner = page.getByRole('region', { name: 'Bannière' });
+  await banner.getByRole('button', { name: /Zoro Roronoa/ }).click();
+  await banner.getByLabel(/Haut ↕ bas/).fill('60');
+  await banner.getByRole('button', { name: 'Enregistrer la bannière' }).click();
+  await expect(page.getByText('Bannière enregistrée.')).toBeVisible();
+  await expect(page.locator('main > .profile-banner img')).toHaveAttribute('style', /50% 60%/);
+
+  // Menu : Luffy à la place de l'icône du Défilé, puis le reste rempli automatiquement.
+  const menu = page.getByRole('region', { name: 'Mon menu' });
+  await menu.getByLabel('Défilé').selectOption({ label: 'Luffy Monkey D.' });
+  await menu.getByRole('button', { name: 'Enregistrer mon menu' }).click();
+  await expect(page.getByText('Menu enregistré.')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Navigation principale' });
+  await expect(nav.getByRole('link', { name: 'Défilé' }).locator('img.section-pic')).toHaveCount(1);
+  await expect(nav.getByRole('link', { name: 'Duels' }).locator('img.section-pic')).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Remplir avec mes personnages' }).click();
+  await menu.getByRole('button', { name: 'Enregistrer mon menu' }).click();
+  await expect(nav.getByRole('link', { name: 'Duels' }).locator('img.section-pic')).toHaveCount(1);
+  await expectAccessible(page);
+
+  await open(page, '/');
+  await expect(page.locator('.hero-banner img')).toHaveCount(1);
+  await expect(page.locator('.play-btn img.play-pic')).toHaveCount(2);
+
+  // La famille voit la bannière et l'avatar recadré.
+  await switchTo(page, 'Sam');
+  await open(page, '/membre/demo-0004-robin');
+  await expect(page.locator('.profile-banner img')).toHaveCount(1);
+  await expect(page.locator('.member-head .avatar-photo img')).toHaveAttribute('style', /scale\(1\.8\)/);
+  // …mais pas son menu : celui de Sam garde ses icônes.
+  await expect(page.getByRole('navigation', { name: 'Navigation principale' }).locator('img.section-pic')).toHaveCount(0);
 });

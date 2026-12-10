@@ -52,7 +52,12 @@ export default function Home() {
 
   return (
     <>
-      <section className="hero" aria-labelledby="hero-title">
+      <section className={`hero${self?.banner ? ' hero-has-banner' : ''}`} aria-labelledby="hero-title">
+        {self?.banner ? (
+          <div className="hero-banner" aria-hidden="true">
+            <img src={self.banner.url} alt="" style={{ objectPosition: `50% ${self.banner.y}%` }} />
+          </div>
+        ) : null}
         <div className="hero-top">
           <Avatar member={self} size={56} />
           <div>
@@ -100,18 +105,26 @@ export default function Home() {
 
       <div className="play-buttons">
         <Link className="play-btn" to="/defile">
-          <span className="play-emoji" aria-hidden="true">
-            🎞️
-          </span>
+          {self?.menuImages.defile ? (
+            <img className="section-pic play-pic" src={self.menuImages.defile} alt="" width={45} height={45} />
+          ) : (
+            <span className="play-emoji" aria-hidden="true">
+              🎞️
+            </span>
+          )}
           <span>
             <strong>Défilé</strong>
             <span className="small">Les anime passent : choisissez vos persos</span>
           </span>
         </Link>
         <Link className="play-btn" to="/tournoi">
-          <span className="play-emoji" aria-hidden="true">
-            🏆
-          </span>
+          {self?.menuImages.tournoi ? (
+            <img className="section-pic play-pic" src={self.menuImages.tournoi} alt="" width={45} height={45} />
+          ) : (
+            <span className="play-emoji" aria-hidden="true">
+              🏆
+            </span>
+          )}
           <span>
             <strong>Tournoi</strong>
             <span className="small">Votre Top 10 de tous les temps</span>

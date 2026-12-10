@@ -1,4 +1,5 @@
 /** Modèle de données de l'application. Les identifiants d'œuvres et de personnages sont ceux d'AniList. */
+import type { AvatarFrame, Banner, MenuImages } from './domain/profile';
 
 export type MediaType = 'ANIME' | 'MANGA';
 
@@ -53,6 +54,20 @@ export interface Member {
   color: string;
   /** Peut choisir l'ordre des anime (Explorer, Défilé) ; sinon, les plus populaires d'abord. */
   canSort: boolean;
+  /** Cadrage de l'avatar (point visé et zoom). */
+  avatarFrame: AvatarFrame;
+  banner: Banner | null;
+  /** Images de personnages à la place des icônes du menu. */
+  menuImages: MenuImages;
+}
+
+/** Modification du profil : seuls les champs donnés changent. */
+export interface ProfilePatch {
+  displayName?: string;
+  avatarUrl?: string | null;
+  avatarFrame?: AvatarFrame;
+  banner?: Banner | null;
+  menuImages?: MenuImages;
 }
 
 /** Personnage possédé : un personnage n'appartient qu'à une seule personne. */

@@ -59,6 +59,26 @@ describe('comptes et profils', () => {
     await expect(as(A, (tx) => tx.query(`update public.profiles set can_sort = true where id = $1`, [A]))).rejects.toThrow(/permission denied/);
   });
 
+  it('chacun personnalise son profil (cadrage, bannière, menu), dans les limites, pas celui des autres', async () => {
+    const IMG = 'https://s4.anilist.co/file/anilistcdn/character/large/b1.png';
+    await as(A, (tx) =>
+      tx.query(`update public.profiles set avatar_x = 30, avatar_y = 40, avatar_zoom = 180, banner_url = $2, banner_y = 70, menu_images = $3::jsonb where id = $1`, [A, IMG, JSON.stringify({ defile: IMG, tops: IMG })]),
+    );
+    const { rows } = await as(A, (tx) => tx.query<{ avatar_zoom: number; banner_y: number; menu_images: unknown }>('select avatar_zoom, banner_y, menu_images from public.profiles where id = $1', [A]));
+    expect(rows[0]).toMatchObject({ avatar_zoom: 180, banner_y: 70, menu_images: { defile: IMG, tops: IMG } });
+    const other = await as(A, (tx) => tx.query(`update public.profiles set banner_url = $2 where id = $1`, [B, IMG]));
+    expect(other.affectedRows ?? 0).toBe(0);
+    const refused: [string, unknown[]][] = [
+      ['update public.profiles set avatar_zoom = 400 where id = $1', [A]],
+      ['update public.profiles set avatar_x = -1 where id = $1', [A]],
+      ['update public.profiles set banner_url = $2 where id = $1', [A, 'https://pistage.example/x.png']],
+      ['update public.profiles set menu_images = $2::jsonb where id = $1', [A, JSON.stringify({ defile: 'https://pistage.example/x.png' })]],
+      ['update public.profiles set menu_images = $2::jsonb where id = $1', [A, JSON.stringify({ 'Pas-Une-Section': IMG })]],
+      ['update public.profiles set menu_images = $2::jsonb where id = $1', [A, JSON.stringify([IMG])]],
+    ];
+    for (const [sql, params] of refused) await expect(as(A, (tx) => tx.query(sql, params))).rejects.toThrow(/check constraint/);
+  });
+
   it('un visiteur non connecté n’a accès à rien', async () => {
     for (const t of ['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters']) {
       await expect(as(null, (tx) => tx.query(`select * from public.${t}`))).rejects.toThrow(/permission denied/);

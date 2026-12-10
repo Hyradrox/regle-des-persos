@@ -4,8 +4,9 @@
  * La clé utilisée est la clé PUBLIQUE du projet : ce sont les règles RLS qui protègent les données.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readProfileExtras } from '../domain/profile';
 import { GameError, ERROR_MESSAGES, memberColor } from '../domain/rules';
-import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { Backend, LibraryInput } from './types';
 import { emitChange } from './events';
 
@@ -18,8 +19,9 @@ const nullableNum = (v: unknown) => (v === null || v === undefined ? null : Numb
 
 export function toMember(r: Row): Member {
   const id = str(r.id);
-  // can_sort : colonne ajoutée plus tard ; absente d'une ancienne base, elle vaut « non ».
-  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id), canSort: r.can_sort === true };
+  // can_sort, cadrage, bannière, menu : colonnes ajoutées plus tard ; absentes d'une ancienne base,
+  // elles prennent leur valeur par défaut.
+  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id), canSort: r.can_sort === true, ...readProfileExtras(r) };
 }
 
 export function toClaim(r: Row): Claim {
@@ -87,7 +89,7 @@ function fail(error: { message?: string; code?: string } | null): never {
   const msg = (error?.message ?? '').trim();
   if (ERROR_MESSAGES[msg]) throw new GameError(msg);
   // Fonction ou table absente : la base n'a pas reçu la dernière version de schema.sql.
-  if (['PGRST202', 'PGRST205', '42883', '42P01'].includes(error?.code ?? '')) throw new GameError('base_a_mettre_a_jour');
+  if (['PGRST202', 'PGRST204', 'PGRST205', '42883', '42P01', '42703'].includes(error?.code ?? '')) throw new GameError('base_a_mettre_a_jour');
   throw new Error(msg || 'erreur');
 }
 
@@ -163,10 +165,17 @@ export class SupabaseBackend implements Backend {
     return rows.map(toMember);
   }
 
-  async updateProfile(p: { displayName: string; avatarUrl: string | null }): Promise<void> {
+  async updateProfile(p: ProfilePatch): Promise<void> {
     const id = await this.me();
-    const { error } = await this.client.from('profiles').update({ display_name: p.displayName.trim(), avatar_url: p.avatarUrl }).eq('id', id);
-    if (error) fail({ message: /check/.test(error.message) ? 'nom_invalide' : error.message });
+    const row: Row = {};
+    if (p.displayName !== undefined) row.display_name = p.displayName.trim();
+    if (p.avatarUrl !== undefined) row.avatar_url = p.avatarUrl;
+    if (p.avatarFrame) Object.assign(row, { avatar_x: p.avatarFrame.x, avatar_y: p.avatarFrame.y, avatar_zoom: p.avatarFrame.zoom });
+    if (p.banner !== undefined) Object.assign(row, p.banner ? { banner_url: p.banner.url, banner_y: p.banner.y } : { banner_url: null });
+    if (p.menuImages !== undefined) row.menu_images = Object.keys(p.menuImages).length ? p.menuImages : null;
+    const { error } = await this.client.from('profiles').update(row).eq('id', id);
+    // Contrainte refusée : le pseudo (le plus courant), sinon une image ou un cadrage.
+    if (error) fail({ code: error.code, message: /display_name/.test(error.message) ? 'nom_invalide' : /check/.test(error.message) ? 'profil_invalide' : error.message });
     emitChange();
   }
 

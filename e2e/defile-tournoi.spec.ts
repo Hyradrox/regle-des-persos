@@ -100,18 +100,42 @@ test('anime complet : saisons réunies, personnages fusionnés, une saison renvo
   await page.getByRole('button', { name: 'Passer cet anime' }).click(); // One Piece
   const stage = page.locator('.stage');
   await expect(stage.getByRole('heading', { level: 2 })).toHaveText("L'Attaque des Titans");
-  await expect(stage.getByText('Anime complet · 2 saisons et films')).toBeVisible();
-  // Eren est dans les deux saisons : une seule carte.
+  await expect(stage.getByText('Anime complet · 2 saisons et films · avec le manga')).toBeVisible();
+  // Eren est dans les deux saisons et le manga : une seule carte. Ymir n'est que dans le manga.
   await expect(stage.locator('.pick-tile', { hasText: 'Eren Yeager' })).toHaveCount(1);
   await expect(stage.locator('.pick-tile', { hasText: 'Mikasa Ackerman' })).toHaveCount(1);
+  await expect(stage.locator('.pick-tile', { hasText: 'Ymir Fritz' })).toHaveCount(1);
   await expectAccessible(page);
 
   await open(page, '/anime/20958');
   await expect(page.getByText('Cette saison fait partie d’un anime complet')).toBeVisible();
   await page.getByRole('link', { name: /Choisir mes persos sur/ }).click();
   await expect(page.locator('main h1')).toHaveText("L'Attaque des Titans");
-  await expect(page.getByText('Anime complet : 2 saisons et films réunis')).toBeVisible();
+  await expect(page.getByText('Anime complet : 2 saisons et films réunis, avec le manga')).toBeVisible();
   await expect(page.locator('.char-card', { hasText: 'Eren Yeager' })).toHaveCount(1);
+  await expect(page.locator('.char-card', { hasText: 'Ymir Fritz' })).toHaveCount(1);
+
+  // La page du manga renvoie à l'anime, où ses personnages se choisissent.
+  await open(page, '/manga/53390');
+  await expect(page.getByText('Les personnages de ce manga se choisissent sur son anime')).toBeVisible();
+  await page.getByRole('link', { name: /Choisir mes persos sur/ }).click();
+  await expect(page.locator('main h1')).toHaveText("L'Attaque des Titans");
+});
+
+test('défilé sans fin : une page déjà toute faite, la suivante se charge toute seule', async ({ page }) => {
+  await start(page, 'Charlie');
+  await open(page, '/defile');
+  const title = page.locator('.stage').getByRole('heading', { level: 2 });
+  for (const name of ['Dragon Ball Z', 'One Piece', "L'Attaque des Titans", /Parties 1 et 2/, /Partie 3/, /Partie 4/]) {
+    await expect(title).toHaveText(name);
+    await page.getByRole('button', { name: 'Passer cet anime' }).click();
+  }
+  await expect(title).toHaveText('Naruto');
+  // En revenant, la première page est déjà toute passée : on arrive directement sur la suite.
+  await open(page, '/tops');
+  await open(page, '/defile');
+  await expect(title).toHaveText('Naruto');
+  await expect(page.getByText('Vous avez traité tous les anime chargés')).toHaveCount(0);
 });
 
 test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous JoJo dans le profil', async ({ page }) => {
@@ -141,6 +165,9 @@ test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous 
   await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 4 : Diamond is Unbreakable');
   await expect(stage.getByRole('button', { name: /Jotaro Kujo/ })).toContainText('Déjà à vous');
   await stage.getByRole('button', { name: /Josuke Higashikata/ }).click();
+  // La page suivante d'AniList s'est chargée toute seule.
+  await expect(title).toHaveText('Naruto');
+  await page.getByRole('button', { name: 'Passer cet anime' }).click();
   await expect(page.getByText('Plus aucun anime dans cette liste.')).toBeVisible();
 
   // Profil : une seule carte JoJo, une section par partie, dans l'ordre.

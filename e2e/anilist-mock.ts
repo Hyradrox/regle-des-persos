@@ -13,6 +13,12 @@ export const MANGA = [
   { id: 30002, type: 'MANGA', title: { romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク' }, coverImage: { large: IMG('media/manga/cover/medium/bx30002.png') }, format: 'MANGA', startDate: { year: 1989 }, genres: ['Action', 'Drama'], averageScore: 93 },
 ];
 
+/** Le manga de L'Attaque des Titans : ses personnages s'ajoutent à ceux de l'anime. */
+const AOT_MANGA = { id: 53390, type: 'MANGA', title: { romaji: 'Shingeki no Kyojin', english: 'Attack on Titan', native: '進撃の巨人' }, coverImage: { large: IMG('media/manga/cover/medium/bx53390.png') }, format: 'MANGA', startDate: { year: 2009 }, genres: ['Action', 'Drama'], averageScore: 84 };
+
+/** Deuxième page du défilé (chargée toute seule). */
+const NARUTO = { id: 20, type: 'ANIME', title: { romaji: 'NARUTO', english: 'Naruto', native: 'NARUTO -ナルト-' }, coverImage: { large: IMG('media/anime/cover/medium/bx20.png') }, format: 'TV', startDate: { year: 2002 }, genres: ['Action', 'Adventure'], averageScore: 79 };
+
 /** Une saison 2 : fait partie de l'anime complet de la saison 1. */
 const SEQUEL = { id: 20958, type: 'ANIME', title: { romaji: 'Shingeki no Kyojin Season 2', english: 'Attack on Titan Season 2', native: null }, coverImage: { large: IMG('media/anime/cover/medium/bx20958.png') }, format: 'TV', startDate: { year: 2017 }, genres: ['Action'], averageScore: 84 };
 
@@ -27,14 +33,16 @@ export const JOJO = [
 
 /** Liens entre saisons : L'Attaque des Titans saison 1 → saison 2 ; JoJo, d'une saison à l'autre. */
 const LINKS: Record<number, { type: string; to: number }[]> = {
-  16498: [{ type: 'SEQUEL', to: 20958 }],
-  20958: [{ type: 'PREQUEL', to: 16498 }],
+  16498: [{ type: 'SEQUEL', to: 20958 }, { type: 'SOURCE', to: 53390 }],
+  20958: [{ type: 'PREQUEL', to: 16498 }, { type: 'SOURCE', to: 53390 }],
+  53390: [{ type: 'ADAPTATION', to: 16498 }, { type: 'ADAPTATION', to: 20958 }],
   14719: [{ type: 'SEQUEL', to: 20474 }],
   20474: [{ type: 'PREQUEL', to: 14719 }, { type: 'SEQUEL', to: 20799 }],
   20799: [{ type: 'PREQUEL', to: 20474 }, { type: 'SEQUEL', to: 21450 }],
   21450: [{ type: 'PREQUEL', to: 20799 }],
 };
-const ALL_ANIME = [...ANIME, SEQUEL, ...JOJO];
+const ALL_ANIME = [...ANIME, SEQUEL, ...JOJO, NARUTO];
+const ALL = [...ALL_ANIME, AOT_MANGA];
 
 export const CHARACTERS: Record<number, { id: number; name: string; role: string }[]> = {
   16498: [
@@ -42,6 +50,12 @@ export const CHARACTERS: Record<number, { id: number; name: string; role: string
     { id: 40881, name: 'Mikasa Ackerman', role: 'MAIN' },
   ],
   20958: [{ id: 40882, name: 'Eren Yeager', role: 'MAIN' }],
+  // Manga : Eren (aussi dans l'anime) et une personnage qu'on ne voit que dans les scans.
+  53390: [
+    { id: 40882, name: 'Eren Yeager', role: 'MAIN' },
+    { id: 99001, name: 'Ymir Fritz', role: 'SUPPORTING' },
+  ],
+  20: [{ id: 17, name: 'Naruto Uzumaki', role: 'MAIN' }],
   813: [
     { id: 246, name: 'Gokuu Son', role: 'MAIN' },
     { id: 913, name: 'Vegeta', role: 'MAIN' },
@@ -103,12 +117,13 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     if (query.includes('Page(') && query.includes('relations')) {
       // Défilé : une page d'anime (la saison 2 vient avant sa saison 1 ; JoJo à la fin, saisons mêlées).
       const pool = [ANIME[0], ANIME[1], SEQUEL, ANIME[2], JOJO[3], JOJO[0], JOJO[1], JOJO[2]];
-      const media = (variables.page === 1 ? pool : []).map((m) => ({
+      const pages: Record<number, typeof pool> = { 1: pool, 2: [NARUTO] };
+      const media = (pages[Number(variables.page)] ?? []).map((m) => ({
         ...m,
-        relations: { edges: (LINKS[m.id] ?? []).map((l) => ({ relationType: l.type, node: { type: 'ANIME', format: ALL_ANIME.find((x) => x.id === l.to)?.format ?? 'TV' } })) },
+        relations: { edges: (LINKS[m.id] ?? []).map((l) => ({ relationType: l.type, node: { type: ALL.find((x) => x.id === l.to)?.type ?? 'ANIME', format: ALL.find((x) => x.id === l.to)?.format ?? 'TV' } })) },
         characters: { edges: (CHARACTERS[m.id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } })) },
       }));
-      return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: Number(variables.page) }, media } } });
+      return json(route, { data: { Page: { pageInfo: { hasNextPage: variables.page === 1, currentPage: Number(variables.page) }, media } } });
     }
     if (query.includes('s0: Media(')) {
       // Personnages de toutes les saisons d'un anime (une requête groupée, page 1 seulement).
@@ -122,10 +137,9 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     }
     if (!query.includes('Page(') && query.includes('relations')) {
       // Chaîne des saisons : l'œuvre et ses liens sur 3 niveaux.
-      const all = ALL_ANIME;
       const nested = (id: number, depth: number): unknown => {
-        const m = all.find((x) => x.id === id);
-        return { id, type: 'ANIME', format: m?.format ?? 'TV', title: m?.title ?? { romaji: `Œuvre ${id}` }, coverImage: m?.coverImage ?? null, startDate: m?.startDate ?? null, ...(depth < 3 ? { relations: { edges: (LINKS[id] ?? []).map((l) => ({ relationType: l.type, node: nested(l.to, depth + 1) })) } } : {}) };
+        const m = ALL.find((x) => x.id === id);
+        return { id, type: m?.type ?? 'ANIME', format: m?.format ?? 'TV', title: m?.title ?? { romaji: `Œuvre ${id}` }, coverImage: m?.coverImage ?? null, startDate: m?.startDate ?? null, ...(depth < 3 ? { relations: { edges: (LINKS[id] ?? []).map((l) => ({ relationType: l.type, node: nested(l.to, depth + 1) })) } } : {}) };
       };
       return json(route, { data: { Media: nested(Number(variables.id), 0) } });
     }
@@ -137,7 +151,7 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
       return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: 1 }, media } } });
     }
     const id = Number(variables.id);
-    const m = [...ALL_ANIME, ...MANGA].find((x) => x.id === id);
+    const m = [...ALL, ...MANGA].find((x) => x.id === id);
     if (query.includes('characters(')) {
       const edges = (CHARACTERS[id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } }));
       return json(route, { data: { Media: m ? { characters: { pageInfo: { hasNextPage: false, currentPage: 1 }, edges } } : null } });

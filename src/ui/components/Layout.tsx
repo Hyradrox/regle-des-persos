@@ -3,6 +3,7 @@ import { Suspense, useEffect, useRef } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useSession } from '../../backend/context';
+import type { MenuSection } from '../../domain/profile';
 import { Avatar, Loading } from './basics';
 
 const icons = {
@@ -47,17 +48,24 @@ const icons = {
 export type IconName = keyof typeof icons;
 
 /** where : 'both' (barre du bas et barre latérale), 'desktop' (barre latérale), 'mobile' (barre du bas). */
-const NAV: { to: string; label: string; icon: IconName; match: RegExp; where: 'both' | 'desktop' | 'mobile' }[] = [
-  { to: '/', label: 'Accueil', icon: 'home', match: /^\/$/, where: 'both' },
-  { to: '/defile', label: 'Défilé', icon: 'defile', match: /^\/defile/, where: 'both' },
-  { to: '/explorer', label: 'Explorer', icon: 'explore', match: /^\/(explorer|anime|manga)/, where: 'desktop' },
-  { to: '/tops', label: 'Mes tops', icon: 'tops', match: /^\/tops/, where: 'both' },
-  { to: '/tournoi', label: 'Tournoi', icon: 'tournoi', match: /^\/tournoi/, where: 'desktop' },
-  { to: '/liste', label: 'Ma liste', icon: 'list', match: /^\/liste/, where: 'desktop' },
-  { to: '/duels', label: 'Duels', icon: 'duels', match: /^\/duels/, where: 'both' },
-  { to: '/famille', label: 'Famille', icon: 'family', match: /^\/(famille|membre)/, where: 'desktop' },
-  { to: '/menu', label: 'Menu', icon: 'menu', match: /^\/(menu|explorer|anime|manga|tournoi|liste|famille|membre|profil)/, where: 'mobile' },
+const NAV: { to: string; label: string; icon: IconName; section: MenuSection; match: RegExp; where: 'both' | 'desktop' | 'mobile' }[] = [
+  { to: '/', label: 'Accueil', icon: 'home', section: 'accueil', match: /^\/$/, where: 'both' },
+  { to: '/defile', label: 'Défilé', icon: 'defile', section: 'defile', match: /^\/defile/, where: 'both' },
+  { to: '/explorer', label: 'Explorer', icon: 'explore', section: 'explorer', match: /^\/(explorer|anime|manga)/, where: 'desktop' },
+  { to: '/tops', label: 'Mes tops', icon: 'tops', section: 'tops', match: /^\/tops/, where: 'both' },
+  { to: '/tournoi', label: 'Tournoi', icon: 'tournoi', section: 'tournoi', match: /^\/tournoi/, where: 'desktop' },
+  { to: '/liste', label: 'Ma liste', icon: 'list', section: 'liste', match: /^\/liste/, where: 'desktop' },
+  { to: '/duels', label: 'Duels', icon: 'duels', section: 'duels', match: /^\/duels/, where: 'both' },
+  { to: '/famille', label: 'Famille', icon: 'family', section: 'famille', match: /^\/(famille|membre)/, where: 'desktop' },
+  { to: '/menu', label: 'Menu', icon: 'menu', section: 'menu', match: /^\/(menu|explorer|anime|manga|tournoi|liste|famille|membre|profil)/, where: 'mobile' },
 ];
+
+/** Icône d'une section, ou le personnage que le membre y a mis (Profil › Mon menu). */
+export function SectionIcon({ section, icon }: { section: MenuSection; icon: IconName }) {
+  const { self } = useSession();
+  const image = self?.menuImages[section];
+  return image ? <img className="section-pic" src={image} alt="" width={26} height={26} /> : <Icon name={icon} />;
+}
 
 export function Icon({ name }: { name: IconName }) {
   return (
@@ -132,7 +140,7 @@ export function Layout() {
         </Link>
         {NAV.map((item) => (
           <Link key={item.to} to={item.to} className={item.where === 'both' ? undefined : `nav-${item.where}`} aria-current={item.match.test(location.pathname) ? 'page' : undefined}>
-            <Icon name={item.icon} />
+            <SectionIcon section={item.section} icon={item.icon} />
             <span>{item.label}</span>
           </Link>
         ))}

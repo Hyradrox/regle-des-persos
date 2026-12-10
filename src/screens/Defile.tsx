@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { defilePage, type DefileAnime, type MediaSort } from '../anilist/client';
-import { franchiseCharacters, franchiseTitle, getFranchise, mergeCharacters, type FranchisePart } from '../anilist/franchise';
+import { characterMediaIds, franchiseCharacters, franchiseSummary, franchiseTitle, getFranchise, mergeCharacters, type FranchisePart } from '../anilist/franchise';
 import { formatLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { GENRES, genreLabel } from '../domain/genres';
@@ -103,7 +103,10 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
   // Une partie de JoJo a son propre titre ; sinon, celui de la première saison.
   const displayTitle = franchise.data?.title ?? franchiseTitle(rootId === anime.id || !root ? title : rootFrench({ id: root.id, type: 'ANIME', title: root.title }));
   const isPart = Boolean(franchise.data?.parts);
-  const chars = useFranchiseCharacters(franchise.data ? seasons.map((s) => s.id) : null, pages);
+  // Personnages des saisons et du manga d'origine.
+  const chars = useFranchiseCharacters(franchise.data ? characterMediaIds(franchise.data) : null, pages);
+  const sources = franchise.data?.sources ?? [];
+  const summary = franchiseSummary({ seasons, sources });
   const ids = (chars.data?.items ?? []).map((c) => c.id);
   const claims = useData(async () => new Map((await backend.claimsForCharacters(ids)).map((c) => [c.characterId, c])), [ids.join(',')]);
 
@@ -162,7 +165,9 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
         <img className="stage-backdrop" src={anime.banner ?? anime.image} alt="" />
         <img className="stage-cover" src={ref.image} alt="" width={96} height={136} />
         <div className="stage-info">
-          <p className="eyebrow">{isPart ? `JoJo, partie par partie · ${seasons.length > 1 ? `${seasons.length} saisons réunies` : '1 saison'}` : seasons.length > 1 ? `Anime complet · ${seasons.length} saisons et films` : 'Anime'}</p>
+          <p className="eyebrow">
+            {[isPart ? `JoJo, partie par partie · ${seasons.length > 1 ? `${seasons.length} saisons réunies` : '1 saison'}` : summary.seasons ? `Anime complet · ${summary.seasons}` : 'Anime', summary.manga].filter(Boolean).join(' · ')}
+          </p>
           <h2 id="stage-title" className="stage-title">
             <Link to={`/anime/${rootId}`}>{displayTitle}</Link>
           </h2>
@@ -170,11 +175,11 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
         </div>
       </div>
 
-      {seasons.length > 1 ? (
+      {seasons.length > 1 || sources.length ? (
         <details className="seasons">
-          <summary>Saisons réunies ({seasons.length})</summary>
+          <summary>{sources.length ? `Œuvres réunies (${seasons.length + sources.length})` : `Saisons réunies (${seasons.length})`}</summary>
           <ol className="season-list">
-            {seasons.map((s) => (
+            {[...seasons, ...sources].map((s) => (
               <li key={s.id}>
                 {s.title}
                 <span className="muted">
@@ -310,9 +315,16 @@ export default function Defile() {
   const todo = queue.filter((a) => !a.isSequel && !handled(a.id));
   const current = tops.data ? todo[0] : undefined;
 
-  /** Après chaque anime : on charge la page suivante avant d'arriver au bout. */
+  // Défilé sans fin : tant qu'AniList a d'autres anime, la page suivante se charge toute seule dès
+  // qu'il en reste moins de 3 à voir (même si toute une page est déjà faite ou passée).
+  const loadedPages = pages.data?.length ?? 0;
+  // (Mise à jour pendant le rendu, comme le recommande React : elle ne se répète pas, puisque la
+  // page demandée n'est pas encore chargée au rendu suivant.)
+  const needMore = Boolean(tops.data) && jojoReady && loadedPages === pageCount && hasNext && todo.length < 3;
+  if (needMore) setPageCount(pageCount + 1);
+
+  /** Après chaque anime : le suivant est annoncé (lecteurs d'écran). */
   const advance = () => {
-    if (todo.length - 1 < 3 && hasNext) setPageCount((n) => n + 1);
     window.setTimeout(() => announce.current?.focus(), 50);
   };
 
@@ -449,9 +461,7 @@ export default function Defile() {
           />
         </>
       ) : hasNext ? (
-        <EmptyState icon="🎞️" action={<button type="button" className="btn btn-primary" onClick={() => setPageCount((n) => n + 1)}>Charger la suite</button>}>
-          Vous avez traité tous les anime chargés.
-        </EmptyState>
+        <SkeletonGrid count={8} label="Recherche des anime suivants…" />
       ) : (
         <EmptyState icon="🏁" action={<Link className="btn btn-primary" to="/tournoi">Lancer le tournoi</Link>}>
           Plus aucun anime dans cette liste. {canSort ? 'Changez l’ordre ou le genre' : 'Changez le genre'} dans les réglages, ou passez au tournoi.

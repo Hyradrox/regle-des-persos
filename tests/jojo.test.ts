@@ -58,6 +58,18 @@ describe('parties de JoJo', () => {
     expect(jojoPart(FULL, 14719)?.seasons.map((s) => s.id)).toEqual([14719]);
   });
 
+  it('chaque partie garde son propre manga', () => {
+    const manga = (id: number, title: string) => ({ id, title, format: 'MANGA', year: 1990, image: 'https://s4.anilist.co/x.png' });
+    const withSources: Franchise = {
+      rootId: 14719,
+      seasons: seasons.map((s) => ({ ...s, sourceIds: s.id === 14719 ? [31517, 31630] : s.id === 20474 || s.id === 20799 ? [30872] : [] })),
+      sources: [manga(31517, 'Phantom Blood'), manga(31630, 'Sentou Chouryuu'), manga(30872, 'Stardust Crusaders')],
+    };
+    expect(jojoPart(withSources, 20799)?.sources?.map((s) => s.id)).toEqual([30872]);
+    expect(jojoPart(withSources, 14719)?.sources?.map((s) => s.id)).toEqual([31517, 31630]);
+    expect(jojoPart(withSources, 21450)?.sources).toEqual([]);
+  });
+
   it('hors de JoJo, ou hors de la chaîne (une OVA à part) : pas de découpage', () => {
     expect(jojoPart({ rootId: 1, seasons: [{ ...seasons[0], id: 1, title: 'Attack on Titan' }] }, 1)).toBeNull();
     expect(jojoPart(FULL, 666)).toBeNull();

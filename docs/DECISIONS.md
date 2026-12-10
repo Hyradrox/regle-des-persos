@@ -30,6 +30,13 @@ AniList enregistre chaque saison comme une œuvre. `src/anilist/franchise.ts` re
 - Personnages : une requête groupée (alias GraphQL `s0`, `s1`…) donne la page N de chaque saison ; fusion par identifiant, rôle le plus important gardé, tri principaux puis popularité (`favourites`). Pour L'Attaque des Titans : 38 personnages distincts dès la première page, la suite à la demande.
 - Le top d'un anime complet est rattaché à sa **première saison** ; la page d'une saison suivante renvoie vers elle.
 
+## Manga inclus dans les tops
+
+Demandé par l'utilisateur, pour les personnages qu'on ne voit que dans les scans. Chaque saison d'un anime pointe vers son œuvre d'origine (lien AniList « SOURCE ») ; ses personnages s'ajoutent à la requête groupée des saisons (`characterMediaIds`, au plus 12 œuvres : les saisons d'abord, puis 3 manga au plus).
+
+- Choix du manga (`pickSources`) : les liens « SOURCE » de type MANGA au titre proche (mêmes 5 premières lettres, en romaji ou en anglais) ; à défaut, le seul manga lié ; sinon, de la même façon, le light novel. One Piece pointe aussi vers un light novel annexe, un recueil d'histoires courtes d'Oda et un one shot : seul le manga principal est gardé (vérifié sur l'API réelle, comme L'Attaque des Titans, Demon Slayer, Re:Zero et chaque partie de JoJo).
+- Le top reste rattaché à l'anime complet ; la page d'un manga renvoie à l'anime qui l'adapte (`animeOfManga` : la première série TV, sinon la plus ancienne adaptation). Un manga sans anime n'a pas de top de personnages.
+
 ## JoJo, partie par partie
 
 Demandé par l'utilisateur. Sur AniList, tout JoJo forme une seule chaîne de suites (10 œuvres, de la série de 2012 à Steel Ball Run). La réunir mélangerait des héros qui n'ont rien à voir ; JoJo est donc découpé par **partie** (`src/domain/jojo.ts`, `jojoPart` dans `franchise.ts`) :
@@ -43,7 +50,7 @@ Demandé par l'utilisateur. Sur AniList, tout JoJo forme une seule chaîne de su
 
 ## Défilé et tournoi
 
-- **Défilé** : une requête AniList donne 10 anime ; les « saisons suivantes » (préquelle de format série TV) ne sont pas listées, puisqu'elles font partie de l'anime complet de leur saison 1 ; une saison listée dont l'anime complet est déjà traité est passée automatiquement. Le top est enregistré 0,9 s après le dernier choix (le temps de corriger).
+- **Défilé** : une requête AniList donne 50 anime ; la page suivante se charge toute seule dès qu'il reste moins de 3 anime à voir (même si une page entière est déjà faite ou passée), jusqu'à la fin de la liste d'AniList ; les « saisons suivantes » (préquelle de format série TV) ne sont pas listées, puisqu'elles font partie de l'anime complet de leur saison 1 ; une saison listée dont l'anime complet est déjà traité est passée automatiquement. Le top est enregistré 0,9 s après le dernier choix (le temps de corriger).
 - **Tournoi** : tri par tournoi. Un tableau à élimination directe donne le n°1 ; on retire le champion de sa case et on ne rejoue que les matchs de son parcours pour le n°2, etc. Environ (n − 1) + 9 × log₂(n) duels pour un Top 10 parmi n personnages (≈ 74 pour 30), au lieu de n(n − 1)/2 comparaisons. L'état ne garde que l'ordre de départ et les réponses : le duel suivant se recalcule, ce qui rend l'annulation et la reprise simples et vérifiables (`tests/tournament.test.ts` contrôle le classement exact de 1 à 40 personnages).
 - Le Top 10 est enregistré par `set_top_characters`, qui vérifie dans la base que chaque personnage appartient bien à la personne ; c'est un instantané (il reste même si un personnage est perdu en duel ensuite).
 
@@ -68,6 +75,16 @@ Choisi avec l'utilisateur : les deux misent, le gagnant prend. États : `propose
 - Politique de sécurité du contenu (balise `<meta>`, GitHub Pages ne permettant pas d'en-têtes) : scripts et styles du site seulement, images d'AniList, connexions vers AniList et le projet Supabase.
 - Aucun HTML d'AniList interprété : les résumés sont convertis en texte.
 - Comptes créés par l'administrateur, inscriptions fermées ; seule la clé publique est dans le site.
+
+## Personnalisation du profil
+
+Demandé par l'utilisateur. Colonnes de `profiles`, modifiables par chacun pour lui-même seulement (droits par colonne), avec des contraintes vérifiées par la base et reproduites en mode démo (`src/domain/profile.ts`) :
+
+- avatar : point visé `avatar_x`, `avatar_y` (0 à 100 %) et `avatar_zoom` (100 à 300 %) ; affiché avec `object-position` et un `scale` centré sur ce point. Choisir un autre avatar remet le cadrage d'origine ;
+- bannière : `banner_url` (image AniList uniquement) et `banner_y` ; un personnage ou la bannière d'un anime (plus nette, cherchée via AniList) ;
+- menu : `menu_images`, un objet `{ section: image }` vérifié par `valid_menu_images` (sections en minuscules, au plus 12, images AniList). Chacun ne voit que son propre menu ; la famille voit l'avatar recadré et la bannière.
+
+Les outils (`src/ui/components/personnalisation.tsx`) se règlent au doigt ou à la souris (glisser l'aperçu) et au clavier (curseurs) ; rien n'est enregistré avant « Enregistrer ».
 
 ## Ordre des anime
 

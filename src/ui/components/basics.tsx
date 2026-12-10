@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { RateLimitError } from '../../anilist/client';
 import { errorMessage } from '../../domain/rules';
 import type { Member } from '../../types';
+import { DEFAULT_FRAME, frameStyle, type AvatarFrame, type Banner } from '../../domain/profile';
 
 export function useDocumentTitle(title: string) {
   useEffect(() => {
@@ -73,15 +74,28 @@ export function SkeletonGrid({ count = 8, label = 'Chargement…' }: { count?: n
   );
 }
 
-export function Avatar({ member, size = 40 }: { member: Pick<Member, 'displayName' | 'avatarUrl' | 'color'> | undefined; size?: number }) {
+/** Avatar : le personnage choisi, cadré comme le membre l'a réglé ; sinon son initiale. */
+export function Avatar({ member, size = 40 }: { member: (Pick<Member, 'displayName' | 'avatarUrl' | 'color'> & { avatarFrame?: AvatarFrame }) | undefined; size?: number }) {
   const name = member?.displayName ?? '?';
   const style = { width: size, height: size, '--member': member?.color ?? '#888' } as React.CSSProperties;
   return member?.avatarUrl ? (
-    <img className="avatar" src={member.avatarUrl} alt="" width={size} height={size} style={style} loading="lazy" />
+    <span className="avatar avatar-photo" style={style}>
+      <img src={member.avatarUrl} alt="" width={size} height={size} loading="lazy" style={frameStyle(member.avatarFrame ?? DEFAULT_FRAME)} />
+    </span>
   ) : (
     <span className="avatar avatar-initials" style={style} aria-hidden="true">
       {name.slice(0, 1).toUpperCase()}
     </span>
+  );
+}
+
+/** Bannière d'un membre (image AniList placée comme il l'a réglée). */
+export function ProfileBanner({ banner }: { banner: Banner | null }) {
+  if (!banner) return null;
+  return (
+    <div className="profile-banner">
+      <img src={banner.url} alt="" style={{ objectPosition: `50% ${banner.y}%` }} />
+    </div>
   );
 }
 

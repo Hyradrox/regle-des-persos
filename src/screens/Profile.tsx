@@ -1,11 +1,17 @@
-/** Mon profil : pseudo, avatar (un de mes personnages), mot de passe, déconnexion. */
+/**
+ * Mon profil : pseudo, avatar (un de mes personnages) et son cadrage, bannière, menu décoré avec
+ * mes personnages, mot de passe, déconnexion.
+ */
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useSession } from '../backend/context';
 import type { DemoBackend } from '../backend/demo';
+import { DEFAULT_FRAME } from '../domain/profile';
 import { errorMessage, validName } from '../domain/rules';
-import { Avatar, ErrorBox, Loading, PageHeader } from '../ui/components/basics';
+import type { ProfilePatch } from '../types';
+import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
+import { AvatarFramer, BannerEditor, MenuEditor } from '../ui/components/personnalisation';
 import { useData } from '../ui/useData';
 
 const MIN_PASSWORD = 10;
@@ -21,11 +27,15 @@ export default function Profile() {
   const [pwError, setPwError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const claims = useData(() => backend.claimsOf(me.id), [backend, me.id]);
+  // Top 10 de tous les temps : facultatif (sert à remplir le menu dans l'ordre de préférence).
+  const topChars = useData(() => backend.topCharactersOf(me.id).catch(() => []), [backend, me.id]);
+  const characters = (claims.data ?? []).map((c) => ({ id: c.characterId, name: c.characterName, image: c.characterImage }));
+  const ordered = [...[...(topChars.data ?? [])].sort((a, b) => a.rank - b.rank).map((t) => t.characterImage), ...characters.map((c) => c.image)];
 
-  const saveProfile = async (displayName: string, avatarUrl: string | null, ok: string) => {
+  const saveProfile = async (patch: ProfilePatch, ok: string) => {
     setBusy(true);
     try {
-      await backend.updateProfile({ displayName, avatarUrl });
+      await backend.updateProfile(patch);
       toast(ok);
     } catch (e) {
       toast(errorMessage(e));
@@ -55,6 +65,7 @@ export default function Profile() {
 
   return (
     <>
+      <ProfileBanner banner={self?.banner ?? null} />
       <div className="member-head">
         <Avatar member={self} size={72} />
         <PageHeader title="Mon profil" subtitle={me.email} />
@@ -69,7 +80,7 @@ export default function Profile() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!validName(name)) return toast('Le pseudo doit faire entre 1 et 30 caractères.');
-            void saveProfile(name.trim(), self?.avatarUrl ?? null, 'Pseudo enregistré.');
+            void saveProfile({ displayName: name.trim() }, 'Pseudo enregistré.');
           }}
         >
           <div className="field field-grow">
@@ -94,12 +105,12 @@ export default function Profile() {
           <>
             <p className="small">Choisissez un de vos personnages comme avatar.</p>
             <div className="avatar-choices">
-              <button type="button" className={`avatar-choice${!self?.avatarUrl ? ' on' : ''}`} aria-pressed={!self?.avatarUrl} disabled={busy} onClick={() => void saveProfile(self?.displayName ?? name, null, 'Avatar retiré.')}>
+              <button type="button" className={`avatar-choice${!self?.avatarUrl ? ' on' : ''}`} aria-pressed={!self?.avatarUrl} disabled={busy} onClick={() => void saveProfile({ avatarUrl: null }, 'Avatar retiré.')}>
                 <Avatar member={self ? { ...self, avatarUrl: null } : undefined} size={56} />
                 <span>Initiale</span>
               </button>
               {claims.data.map((c) => (
-                <button key={c.characterId} type="button" className={`avatar-choice${self?.avatarUrl === c.characterImage ? ' on' : ''}`} aria-pressed={self?.avatarUrl === c.characterImage} disabled={busy} onClick={() => void saveProfile(self?.displayName ?? name, c.characterImage, `${c.characterName} est votre avatar.`)}>
+                <button key={c.characterId} type="button" className={`avatar-choice${self?.avatarUrl === c.characterImage ? ' on' : ''}`} aria-pressed={self?.avatarUrl === c.characterImage} disabled={busy} onClick={() => void saveProfile({ avatarUrl: c.characterImage, avatarFrame: DEFAULT_FRAME }, `${c.characterName} est votre avatar.`)}>
                   <img src={c.characterImage} alt="" width={56} height={56} loading="lazy" />
                   <span>{c.characterName}</span>
                 </button>
@@ -108,6 +119,37 @@ export default function Profile() {
           </>
         ) : (
           <p className="muted">Prenez d’abord des personnages : vous pourrez en faire votre avatar.</p>
+        )}
+      </section>
+
+      {self?.avatarUrl ? (
+        <section className="card stack" aria-labelledby="frame-title">
+          <h2 id="frame-title" className="card-title">
+            Recadrer mon avatar
+          </h2>
+          <AvatarFramer key={`${self.avatarUrl}|${self.avatarFrame.x}|${self.avatarFrame.y}|${self.avatarFrame.zoom}`} member={self} busy={busy} onSave={(avatarFrame) => void saveProfile({ avatarFrame }, 'Cadrage enregistré.')} />
+        </section>
+      ) : null}
+
+      <section className="card stack" aria-labelledby="banner-title">
+        <h2 id="banner-title" className="card-title">
+          Bannière
+        </h2>
+        <p className="small">En haut de votre page (vue par la famille) et de votre accueil.</p>
+        <BannerEditor key={`${self?.banner?.url ?? ''}|${self?.banner?.y ?? ''}`} banner={self?.banner ?? null} characters={characters} busy={busy} onSave={(banner) => void saveProfile({ banner }, banner ? 'Bannière enregistrée.' : 'Bannière retirée.')} />
+      </section>
+
+      <section className="card stack" aria-labelledby="menu-title">
+        <h2 id="menu-title" className="card-title">
+          Mon menu
+        </h2>
+        {characters.length ? (
+          <>
+            <p className="small">Mettez vos personnages à la place des icônes du menu (barre du bas, barre de côté et page Menu).</p>
+            <MenuEditor key={JSON.stringify(self?.menuImages ?? {})} images={self?.menuImages ?? {}} characters={characters} ordered={ordered} busy={busy} onSave={(menuImages) => void saveProfile({ menuImages }, 'Menu enregistré.')} />
+          </>
+        ) : (
+          <p className="muted">Prenez d’abord des personnages : vous pourrez en décorer votre menu.</p>
         )}
       </section>
 

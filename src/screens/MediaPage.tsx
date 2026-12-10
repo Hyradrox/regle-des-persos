@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { getMedia } from '../anilist/client';
-import { franchiseCharacters, getFranchise, mergeCharacters, type Franchise, type FranchisePart } from '../anilist/franchise';
+import { animeOfManga, characterMediaIds, franchiseCharacters, franchiseSummary, getFranchise, mergeCharacters, type Franchise, type FranchisePart } from '../anilist/franchise';
 import { frenchInfos, frenchSummary, googleTranslateUrl } from '../anilist/french';
 import { formatLabel, mediaStatusLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
@@ -465,12 +465,15 @@ function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }
       </>
     );
   }
+  const sources = franchise.data.sources ?? [];
+  const sum = franchiseSummary(franchise.data);
+  const head = sum.seasons ? (title ? `${title} : ${seasons.length} saisons réunies` : `Anime complet : ${sum.seasons} réunis`) : 'Personnages de l’anime';
   return (
     <>
       {parts ? <JojoParts parts={parts} currentRootId={rootId} /> : null}
-      {seasons.length > 1 ? (
+      {seasons.length > 1 || sources.length ? (
         <details className="card seasons">
-          <summary>{title ? `${title} : ${seasons.length} saisons réunies` : `Anime complet : ${seasons.length} saisons et films réunis`}</summary>
+          <summary>{[head, sum.manga].filter(Boolean).join(', ')}</summary>
           <ol className="season-list">
             {seasons.map((s) => (
               <li key={s.id}>
@@ -482,12 +485,50 @@ function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }
                 </span>
               </li>
             ))}
+            {sources.map((s) => (
+              <li key={s.id}>
+                <Link to={`/manga/${s.id}`}>{s.title}</Link>
+                <span className="muted">
+                  {' '}
+                  · {formatLabel(s.format)}
+                  {s.year ? ` ${s.year}` : ''} (ses personnages sont inclus, même ceux des scans)
+                </span>
+              </li>
+            ))}
           </ol>
         </details>
       ) : null}
       {/* Une partie de JoJo est enregistrée sous son titre de partie (regroupement dans les profils). */}
-      <CharacterTop anime={title ? { ...ref_, title } : ref_} seasonIds={seasons.map((s) => s.id)} />
+      <CharacterTop anime={title ? { ...ref_, title } : ref_} seasonIds={characterMediaIds(franchise.data)} />
     </>
+  );
+}
+
+/** Manga : ses personnages se choisissent sur l'anime qui l'adapte (avec ceux du manga). */
+function MangaCharacters({ media }: { media: MediaDetail }) {
+  const anime = useData(() => animeOfManga(media.id), [media.id], { live: false });
+  if (anime.error) return <ErrorBox error={anime.error} onRetry={anime.reload} />;
+  if (anime.data === undefined) return <Loading label="Recherche de l’anime…" />;
+  const f = anime.data;
+  const name = f ? (f.title ?? f.seasons.find((s) => s.id === f.rootId)?.title ?? 'l’anime') : null;
+  return (
+    <section className="card card-accent stack" aria-labelledby="manga-chars-title">
+      <h2 id="manga-chars-title" className="card-title">
+        Personnages
+      </h2>
+      {f ? (
+        <>
+          <p>Les personnages de ce manga se choisissent sur son anime : ils y sont réunis avec ceux de toutes les saisons, même ceux qu’on ne voit que dans les scans.</p>
+          <p>
+            <Link className="btn btn-primary" to={`/anime/${f.rootId}`}>
+              Choisir mes persos sur {name}
+            </Link>
+          </p>
+        </>
+      ) : (
+        <p className="muted">Aucun anime n’adapte ce manga sur AniList : ses personnages ne se choisissent pas pour l’instant.</p>
+      )}
+    </section>
   );
 }
 
@@ -560,7 +601,7 @@ function Detail({ media }: { media: MediaDetail }) {
           </a>
         </details>
       ) : null}
-      {media.type === 'ANIME' ? <AnimeCharacters media={media} ref_={ref} /> : null}
+      {media.type === 'ANIME' ? <AnimeCharacters media={media} ref_={ref} /> : <MangaCharacters media={media} />}
     </>
   );
 }
@@ -577,7 +618,9 @@ export default function MediaPage({ type }: { type: MediaType }) {
       </>
     );
   }
-  if (detail.loading) return <Loading label="Chargement depuis AniList…" />;
+  // En passant d'une œuvre à l'autre, les données de la précédente restent le temps du chargement :
+  // on attend, sinon on comparerait le type de l'ancienne œuvre (anime → manga renverrait à l'anime).
+  if (detail.loading || (detail.data && detail.data.id !== mediaId)) return <Loading label="Chargement depuis AniList…" />;
   if (!detail.data) {
     return (
       <>

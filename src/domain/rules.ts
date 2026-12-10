@@ -32,6 +32,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   doublon: 'Cette œuvre est déjà dans la liste.',
   type_invalide: 'Cette œuvre ne correspond pas à cette liste.',
   donnees_invalides: 'Données invalides.',
+  profil_invalide: 'Réglage refusé : image ou cadrage invalide.',
   nom_invalide: 'Le pseudo doit faire entre 1 et 30 caractères.',
   base_a_mettre_a_jour: 'La base en ligne doit être mise à jour : relancez supabase/schema.sql dans Supabase (SQL Editor, bouton Run).',
 };
