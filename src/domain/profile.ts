@@ -38,6 +38,19 @@ export const DEFAULT_FRAME: AvatarFrame = { x: 50, y: 0, zoom: 100 };
 export const ZOOM_MAX = 300;
 export const DEFAULT_BANNER_Y = 30;
 
+/** Présence du personnage en fond : 0 discret, 1 normal, 2 marqué. */
+export type ThemeLevel = 0 | 1 | 2;
+export const THEME_LEVELS: { value: ThemeLevel; label: string }[] = [
+  { value: 0, label: 'Discret' },
+  { value: 1, label: 'Normal' },
+  { value: 2, label: 'Marqué' },
+];
+
+/** Image large (bannière d'AniList) : affichée en haut de la page plutôt qu'à droite. */
+export function isWideImage(url: string): boolean {
+  return url.includes('/banner/');
+}
+
 export function validImageUrl(u: unknown): u is string {
   return typeof u === 'string' && u.startsWith(IMAGE_PREFIX) && u.length <= 500 && !/[\s"'<>]/.test(u);
 }
@@ -93,11 +106,13 @@ export function autoMenu(images: string[]): MenuImages {
 }
 
 /** Lecture prudente des colonnes de la base (absentes d'une ancienne base : valeurs par défaut). */
-export function readProfileExtras(r: Record<string, unknown>): { avatarFrame: AvatarFrame; banner: Banner | null; menuImages: MenuImages; theme: string | null } {
+export function readProfileExtras(r: Record<string, unknown>): { avatarFrame: AvatarFrame; banner: Banner | null; menuImages: MenuImages; theme: string | null; themeBackground: string | null; themeLevel: ThemeLevel } {
   const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   const avatarFrame = clampFrame({ x: num(r.avatar_x, DEFAULT_FRAME.x), y: num(r.avatar_y, DEFAULT_FRAME.y), zoom: num(r.avatar_zoom, DEFAULT_FRAME.zoom) });
   const banner = validBannerUrl(r.banner_url) ? { url: r.banner_url, y: clamp(num(r.banner_y, DEFAULT_BANNER_Y), 0, 100) } : null;
   const theme = validImageUrl(r.theme_url) ? r.theme_url : null;
+  const themeBackground = validImageUrl(r.theme_bg_url) ? r.theme_bg_url : null;
+  const themeLevel = (r.theme_level === 0 || r.theme_level === 2 ? r.theme_level : 1) as ThemeLevel;
   const menuImages: MenuImages = {};
   if (r.menu_images && typeof r.menu_images === 'object' && !Array.isArray(r.menu_images)) {
     for (const s of MENU_SECTIONS) {
@@ -105,5 +120,5 @@ export function readProfileExtras(r: Record<string, unknown>): { avatarFrame: Av
       if (validImageUrl(v)) menuImages[s.key] = v;
     }
   }
-  return { avatarFrame, banner, menuImages, theme };
+  return { avatarFrame, banner, menuImages, theme, themeBackground, themeLevel };
 }

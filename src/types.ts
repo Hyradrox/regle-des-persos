@@ -1,5 +1,5 @@
 /** Modèle de données de l'application. Les identifiants d'œuvres et de personnages sont ceux d'AniList. */
-import type { AvatarFrame, Banner, MenuImages } from './domain/profile';
+import type { AvatarFrame, Banner, MenuImages, ThemeLevel } from './domain/profile';
 
 export type MediaType = 'ANIME' | 'MANGA';
 
@@ -61,6 +61,9 @@ export interface Member {
   menuImages: MenuImages;
   /** Thème : image du personnage dont l'application prend les couleurs (et qu'on voit en fond). */
   theme: string | null;
+  /** Image du fond (couverture ou bannière liée au personnage) ; sinon, le personnage lui-même. */
+  themeBackground: string | null;
+  themeLevel: ThemeLevel;
 }
 
 /** Modification du profil : seuls les champs donnés changent. */
@@ -71,6 +74,8 @@ export interface ProfilePatch {
   banner?: Banner | null;
   menuImages?: MenuImages;
   theme?: string | null;
+  themeBackground?: string | null;
+  themeLevel?: ThemeLevel;
 }
 
 /** Personnage possédé : un personnage n'appartient qu'à une seule personne. */

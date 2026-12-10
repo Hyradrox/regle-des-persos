@@ -85,6 +85,9 @@ describe('comptes et profils', () => {
     const { rows } = await as(A, (tx) => tx.query<{ banner_url: string }>('select banner_url from public.profiles where id = $1', [A]));
     expect(rows[0].banner_url).toBe(SCENE);
     await expect(as(A, (tx) => tx.query(`update public.profiles set theme_url = $2 where id = $1`, [A, SCENE]))).rejects.toThrow(/check constraint/);
+    await as(A, (tx) => tx.query(`update public.profiles set theme_bg_url = $2, theme_level = 2 where id = $1`, [A, 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21.jpg']));
+    await expect(as(A, (tx) => tx.query(`update public.profiles set theme_level = 3 where id = $1`, [A]))).rejects.toThrow(/check constraint/);
+    await expect(as(A, (tx) => tx.query(`update public.profiles set theme_bg_url = $2 where id = $1`, [A, SCENE]))).rejects.toThrow(/check constraint/);
     await expect(as(A, (tx) => tx.query(`update public.profiles set banner_url = $2 where id = $1`, [A, 'https://img1.ak.crunchyroll.com.pirate.example/x.jpg']))).rejects.toThrow(/check constraint/);
   });
 

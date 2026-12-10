@@ -96,7 +96,9 @@ as $$ select public.valid_image(u) or (u ~ '^https://img1\.ak\.crunchyroll\.com/
 --   cadrage de l'avatar : point visé (x, y en %) et zoom (100 à 300 %) ;
 --   bannière : image AniList et position verticale (en %) ;
 --   images du menu : un personnage à la place de l'icône de chaque section ;
---   thème : l'image d'un personnage, dont l'application prend les couleurs.
+--   thème : l'image d'un personnage, dont l'application prend les couleurs ; image du fond
+--   (couverture ou bannière liée au personnage, sinon le personnage) et sa présence (0 à 2).
+--   La famille voit le thème d'un membre sur sa page.
 alter table public.profiles add column if not exists avatar_x smallint not null default 50 check (avatar_x between 0 and 100);
 alter table public.profiles add column if not exists avatar_y smallint not null default 0 check (avatar_y between 0 and 100);
 alter table public.profiles add column if not exists avatar_zoom smallint not null default 100 check (avatar_zoom between 100 and 300);
@@ -106,6 +108,8 @@ alter table public.profiles add constraint profiles_banner_url_check check (bann
 alter table public.profiles add column if not exists banner_y smallint not null default 30 check (banner_y between 0 and 100);
 alter table public.profiles add column if not exists menu_images jsonb check (menu_images is null or public.valid_menu_images(menu_images));
 alter table public.profiles add column if not exists theme_url text check (theme_url is null or public.valid_image(theme_url));
+alter table public.profiles add column if not exists theme_bg_url text check (theme_bg_url is null or public.valid_image(theme_bg_url));
+alter table public.profiles add column if not exists theme_level smallint not null default 1 check (theme_level between 0 and 2);
 
 -- ---------------------------------------------------------------------------------------
 -- Tops de personnages par anime
@@ -667,7 +671,7 @@ end;
 $$;
 
 -- Profil : chacun modifie son pseudo, son avatar et sa personnalisation (pas le droit can_sort).
-grant update (display_name, avatar_url, avatar_x, avatar_y, avatar_zoom, banner_url, banner_y, menu_images, theme_url) on table public.profiles to authenticated;
+grant update (display_name, avatar_url, avatar_x, avatar_y, avatar_zoom, banner_url, banner_y, menu_images, theme_url, theme_bg_url, theme_level) on table public.profiles to authenticated;
 drop policy if exists "profil_modification" on public.profiles;
 create policy "profil_modification" on public.profiles for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));

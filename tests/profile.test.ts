@@ -42,12 +42,14 @@ describe('menu', () => {
 
 describe('lecture des colonnes', () => {
   it('ancienne base (colonnes absentes) : valeurs par défaut', () => {
-    expect(readProfileExtras({})).toEqual({ avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null });
+    expect(readProfileExtras({})).toEqual({ avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null, themeBackground: null, themeLevel: 1 });
   });
 
   it('valeurs de la base, images hors AniList ignorées', () => {
     const r = readProfileExtras({ avatar_x: 20, avatar_y: 35, avatar_zoom: 150, banner_url: IMG(3), banner_y: 80, menu_images: { defile: IMG(1), duels: 'https://pistage.example/x.png', inconnue: IMG(2) }, theme_url: IMG(4) });
-    expect(r).toEqual({ avatarFrame: { x: 20, y: 35, zoom: 150 }, banner: { url: IMG(3), y: 80 }, menuImages: { defile: IMG(1) }, theme: IMG(4) });
+    expect(r).toEqual({ avatarFrame: { x: 20, y: 35, zoom: 150 }, banner: { url: IMG(3), y: 80 }, menuImages: { defile: IMG(1) }, theme: IMG(4), themeBackground: null, themeLevel: 1 });
+    expect(readProfileExtras({ theme_bg_url: IMG(5), theme_level: 2 })).toMatchObject({ themeBackground: IMG(5), themeLevel: 2 });
+    expect(readProfileExtras({ theme_level: 7 }).themeLevel).toBe(1);
     expect(readProfileExtras({ theme_url: 'https://img1.ak.crunchyroll.com/i/a.jpg' }).theme).toBeNull();
     expect(readProfileExtras({ banner_url: 'javascript:alert(1)' }).banner).toBeNull();
   });

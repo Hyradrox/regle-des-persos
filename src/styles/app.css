@@ -2710,6 +2710,93 @@ select option {
     opacity: 0.22;
   }
 }
+/* Présence du fond : discret, marqué (normal : ci-dessus). */
+.theme-backdrop.level-0 {
+  width: min(62vw, 460px);
+}
+.theme-backdrop.level-0 img {
+  opacity: 0.16;
+}
+.theme-backdrop.level-2 {
+  width: min(96vw, 820px);
+}
+.theme-backdrop.level-2 img {
+  opacity: 0.5;
+  -webkit-mask-image: radial-gradient(150% 115% at 100% 0%, #000 50%, transparent 88%);
+  mask-image: radial-gradient(150% 115% at 100% 0%, #000 50%, transparent 88%);
+}
+@media (prefers-color-scheme: light) {
+  .theme-backdrop.level-0 img {
+    opacity: 0.12;
+  }
+  .theme-backdrop.level-2 img {
+    opacity: 0.36;
+  }
+}
+/* Image large (bannière) : en haut de la page, sur toute la largeur. */
+.theme-backdrop.is-wide {
+  left: 0;
+  bottom: auto;
+  width: auto;
+  height: 62vh;
+}
+.theme-backdrop.is-wide.level-0 {
+  height: 42vh;
+}
+.theme-backdrop.is-wide.level-2 {
+  height: 85vh;
+}
+.theme-backdrop.is-wide img {
+  object-position: 50% 30%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 25%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 25%, transparent 100%);
+}
+/* Menu de gauche (ordinateur) : le personnage du thème en bas, fondu dans ses couleurs. */
+.side-character {
+  display: none;
+}
+@media (min-width: 900px) {
+  .tabbar-themed {
+    overflow: hidden;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 60%, transparent) 0%, color-mix(in srgb, var(--primary) 14%, var(--bg)) 100%);
+  }
+  .tabbar-themed > :not(.side-character) {
+    position: relative;
+    z-index: 1;
+  }
+  .side-character {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 0;
+    height: 48%;
+    pointer-events: none;
+  }
+  .side-character img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 8%;
+    opacity: 0.5;
+    -webkit-mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+    mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+  }
+  /* Bas assombri (ou éclairci en mode clair) : le lien du profil reste lisible. */
+  .side-character::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, color-mix(in srgb, var(--bg) 75%, transparent) 0%, transparent 35%);
+  }
+  .tabbar-themed .nav-profile {
+    background: color-mix(in srgb, var(--bg) 62%, transparent);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+}
 @media (prefers-reduced-transparency: reduce) {
   .theme-backdrop {
     display: none;
@@ -2766,4 +2853,43 @@ select option {
   height: 56px;
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #c026d3 55%, #db2777 100%);
+}
+
+.preview-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.menu-head {
+  position: relative;
+}
+.menu-head-themed {
+  display: flex;
+  align-items: flex-end;
+  min-height: 130px;
+}
+.menu-head-themed .page-header {
+  position: relative;
+}
+.menu-hero {
+  position: absolute;
+  top: -0.5rem;
+  right: 0;
+  bottom: 0;
+  width: min(60%, 320px);
+  pointer-events: none;
+}
+.menu-hero img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 24%;
+  border-radius: var(--radius);
+  opacity: 0.85;
+  -webkit-mask-image: linear-gradient(to left, #000 40%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 40%, transparent 100%);
 }

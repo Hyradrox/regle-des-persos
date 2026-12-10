@@ -46,7 +46,7 @@ export function memoryStore(): KeyValueStore {
 function fresh(): DemoState {
   return {
     me: null,
-    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null })),
+    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null, themeBackground: null, themeLevel: 1 })),
     tops: [],
     claims: [],
     rankings: [],
@@ -165,7 +165,7 @@ export class DemoBackend implements Backend {
     // Une démo enregistrée avant la personnalisation : valeurs par défaut.
     return clone(
       [...this.state.members]
-        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, theme: m.theme ?? null, canSort: canSort(m.id) }))
+        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, theme: m.theme ?? null, themeBackground: m.themeBackground ?? null, themeLevel: m.themeLevel ?? 1, canSort: canSort(m.id) }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName)),
     );
   }
@@ -179,6 +179,8 @@ export class DemoBackend implements Backend {
     if (p.banner && (!validBannerUrl(p.banner.url) || !Number.isInteger(p.banner.y) || p.banner.y < 0 || p.banner.y > 100)) throw new GameError('profil_invalide');
     if (p.menuImages && !validMenuImages(p.menuImages)) throw new GameError('profil_invalide');
     if (p.theme && !validImageUrl(p.theme)) throw new GameError('profil_invalide');
+    if (p.themeBackground && !validImageUrl(p.themeBackground)) throw new GameError('profil_invalide');
+    if (p.themeLevel !== undefined && ![0, 1, 2].includes(p.themeLevel)) throw new GameError('profil_invalide');
     const m = this.state.members.find((x) => x.id === u);
     if (m) {
       if (p.displayName !== undefined) m.displayName = p.displayName.trim();
@@ -187,6 +189,8 @@ export class DemoBackend implements Backend {
       if (p.banner !== undefined) m.banner = p.banner ? { ...p.banner } : null;
       if (p.menuImages !== undefined) m.menuImages = { ...p.menuImages };
       if (p.theme !== undefined) m.theme = p.theme;
+      if (p.themeBackground !== undefined) m.themeBackground = p.themeBackground;
+      if (p.themeLevel !== undefined) m.themeLevel = p.themeLevel;
     }
     this.save();
   }

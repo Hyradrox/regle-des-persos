@@ -265,21 +265,25 @@ function choice(url: string, label: string, selected: string | null, onPick: (ur
  * les couvertures et bannières des œuvres où il apparaît (à recadrer) ; pour la bannière, les
  * bannières officielles et des scènes d'épisodes.
  */
-export function CharacterGalleryPicker({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+export function CharacterGalleryPicker({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
   const gallery = useData(() => characterGallery(character.id), [character.id], { live: false });
   if (gallery.error) return <ErrorBox error={gallery.error} onRetry={gallery.reload} />;
   if (!gallery.data) return <Loading label={`Images de ${character.name}…`} />;
   const { works } = gallery.data;
   const banners = works.filter((w) => w.banner);
   const withScenes = works.filter((w) => w.scenes.length);
-  if (mode === 'avatar') {
+  if (mode !== 'banner') {
     const portraits = [
       { url: gallery.data.image ?? character.image, label: `Image de ${character.name}` },
       ...works.filter((w) => w.cover).map((w) => ({ url: w.cover as string, label: `Couverture de ${w.title}` })),
     ];
     return (
       <div className="stack">
-        <p className="small muted">Couvertures et bannières des œuvres où {character.name} apparaît : choisissez, puis recadrez sur son visage.</p>
+        <p className="small muted">
+          {mode === 'avatar'
+            ? `Couvertures et bannières des œuvres où ${character.name} apparaît : choisissez, puis recadrez sur son visage.`
+            : `Couvertures et bannières des œuvres où ${character.name} apparaît. Une bannière s’affiche en haut de la page, une couverture à droite.`}
+        </p>
         <ul className="gallery">{portraits.map((p) => choice(p.url, p.label, selected, onPick))}</ul>
         {banners.length ? <ul className="gallery gallery-wide">{banners.map((w) => choice(w.banner as string, `Bannière de ${w.title}`, selected, onPick))}</ul> : null}
       </div>

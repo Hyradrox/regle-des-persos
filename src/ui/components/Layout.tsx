@@ -3,7 +3,7 @@ import { Suspense, useEffect, useRef } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useSession } from '../../backend/context';
-import type { MenuSection } from '../../domain/profile';
+import { isWideImage, type MenuSection } from '../../domain/profile';
 import { useCharacterTheme } from '../useCharacterTheme';
 import { Avatar, Loading } from './basics';
 
@@ -93,11 +93,16 @@ function UpdateBanner() {
 }
 
 export function Layout() {
-  const { self, backend } = useSession();
+  const { self, backend, memberById } = useSession();
   const location = useLocation();
   const first = useRef(true);
-  // Thème choisi dans le profil : couleurs du personnage, et le personnage en fond.
-  useCharacterTheme(self?.theme ?? null);
+  // Thème : sur la page d'un membre, le sien (la famille voit sa page comme il l'a faite) ;
+  // partout ailleurs, celui qu'on a choisi dans son profil. Couleurs, personnage en fond et
+  // dans le menu de gauche.
+  const visited = /^\/membre\/([^/]+)/.exec(location.pathname);
+  const owner = visited ? memberById.get(decodeURIComponent(visited[1])) : self;
+  const look = owner?.theme ? { image: owner.theme, background: owner.themeBackground ?? owner.theme, level: owner.themeLevel } : null;
+  useCharacterTheme(look?.image ?? null);
 
   // Après une navigation : haut de page et focus sur le titre (clavier, lecteurs d'écran).
   useEffect(() => {
@@ -117,9 +122,9 @@ export function Layout() {
 
   return (
     <div className="app">
-      {self?.theme ? (
-        <div className="theme-backdrop" aria-hidden="true">
-          <img src={self.theme} alt="" />
+      {look ? (
+        <div className={`theme-backdrop level-${look.level}${isWideImage(look.background) ? ' is-wide' : ''}`} aria-hidden="true">
+          <img src={look.background} alt="" />
         </div>
       ) : null}
       <a className="skip-link" href="#main" onClick={skip}>
@@ -139,7 +144,12 @@ export function Layout() {
           </Link>
         </div>
       </header>
-      <nav className="tabbar" aria-label="Navigation principale">
+      <nav className={`tabbar${look ? ' tabbar-themed' : ''}`} aria-label="Navigation principale">
+        {look ? (
+          <div className="side-character" aria-hidden="true">
+            <img src={look.image} alt="" />
+          </div>
+        ) : null}
         <Link className="brand brand-side" to="/">
           <img src="./icons/icon.svg" alt="" width={34} height={34} />
           <span>

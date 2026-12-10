@@ -1,4 +1,7 @@
-/** Page d'un membre : ses personnages, ses tops 10, sa liste (lecture seule). */
+/**
+ * Page d'un membre : ses personnages, ses tops 10, sa liste (lecture seule), avec sa bannière et son
+ * thème. `?apercu=1` sur sa propre page : la montre telle que la famille la voit.
+ */
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../backend/context';
 import { rankingLabel } from '../domain/rules';
@@ -15,6 +18,15 @@ export default function MemberPage() {
   const { backend, me, memberById } = useSession();
   const member = memberById.get(id);
   const tab = (['persos', 'top10', 'liste'] as const).find((t) => t === params.get('onglet')) ?? 'persos';
+  const preview = params.get('apercu') === '1' && id === me.id;
+  // Ma page vue par moi (hors aperçu) : « (vous) », pas de bouton « Défier ».
+  const mine = id === me.id && !preview;
+  const q = (onglet?: string) => {
+    const p = new URLSearchParams();
+    if (onglet) p.set('onglet', onglet);
+    if (preview) p.set('apercu', '1');
+    return p.size ? `?${p}` : '';
+  };
   const { type, status } = useLibraryFilters();
   const data = useData(
     async () => {
@@ -37,12 +49,28 @@ export default function MemberPage() {
 
   return (
     <>
+      {preview ? (
+        <p className="notice preview-notice" role="status">
+          <span>
+            <strong>Aperçu</strong> : votre page telle que la famille la voit.
+          </span>
+          <Link className="btn btn-primary btn-sm" to="/profil">
+            Revenir à mon profil
+          </Link>
+        </p>
+      ) : null}
       <ProfileBanner banner={member.banner} />
       <div className="member-head">
         <Avatar member={member} size={72} />
-        <PageHeader title={member.id === me.id ? `${member.displayName} (vous)` : member.displayName} subtitle={data.data ? librarySummary(data.data.library) : undefined} />
+        <PageHeader title={mine ? `${member.displayName} (vous)` : member.displayName} subtitle={data.data ? librarySummary(data.data.library) : undefined} />
       </div>
-      {member.id !== me.id ? (
+      {preview ? (
+        <p>
+          <span className="btn btn-secondary btn-sm" aria-disabled="true" title="Les autres membres voient ce bouton.">
+            Défier {member.displayName}
+          </span>
+        </p>
+      ) : !mine ? (
         <p>
           <Link className="btn btn-secondary btn-sm" to={`/duels/nouveau?adversaire=${member.id}`}>
             Défier {member.displayName}
@@ -52,9 +80,9 @@ export default function MemberPage() {
       <Tabs
         label="Sections"
         items={[
-          { to: `/membre/${id}`, label: 'Personnages', current: tab === 'persos', count: data.data?.claims.length },
-          { to: `/membre/${id}?onglet=top10`, label: 'Tops 10', current: tab === 'top10', count: lists.length },
-          { to: `/membre/${id}?onglet=liste`, label: 'Liste', current: tab === 'liste', count: data.data?.library.length },
+          { to: `/membre/${id}${q()}`, label: 'Personnages', current: tab === 'persos', count: data.data?.claims.length },
+          { to: `/membre/${id}${q('top10')}`, label: 'Tops 10', current: tab === 'top10', count: lists.length },
+          { to: `/membre/${id}${q('liste')}`, label: 'Liste', current: tab === 'liste', count: data.data?.library.length },
         ]}
       />
       {data.error ? (

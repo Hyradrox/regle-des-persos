@@ -19,7 +19,15 @@ export default function Menu() {
   const { self } = useSession();
   return (
     <>
-      <PageHeader title="Menu" />
+      {/* Thème : le personnage en haut du menu (comme en bas du menu de gauche sur ordinateur). */}
+      <div className={self?.theme ? 'menu-head menu-head-themed' : 'menu-head'}>
+        {self?.theme ? (
+          <div className="menu-hero" aria-hidden="true">
+            <img src={self.theme} alt="" />
+          </div>
+        ) : null}
+        <PageHeader title="Menu" />
+      </div>
       <ul className="menu-grid">
         {ITEMS.map((it) => (
           <li key={it.to}>

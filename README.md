@@ -14,7 +14,8 @@ Application web pour la famille, sur téléphone et ordinateur :
 - **Duels** : on mise un de ses personnages contre celui d'un autre membre. La roue tire un jeu au hasard (Smash Bros., FIFA / EA FC, jeu de combat anime type Dragon Ball FighterZ, Mario Kart, Wii Sports). On joue pour de vrai, l'un déclare le gagnant, l'autre confirme, et **le gagnant prend le personnage du perdant**.
 - **Famille** : les tops, listes et victoires de chacun ; activité récente sur l'accueil.
 - **Profil personnalisé** :
-  - **thème** : l'application prend les couleurs d'un de ses personnages, qui apparaît en fond sur tous les écrans ;
+  - **thème** : l'application prend les couleurs d'un de ses personnages, qui apparaît en fond (discret, normal ou marqué ; le personnage ou une couverture ou bannière liée à lui), en bas du menu de gauche sur ordinateur et en haut de la page Menu sur téléphone. La famille voit ce thème sur la page du membre ;
+  - **aperçu** : « Voir mon profil comme la famille » montre sa page telle que les autres la voient ;
   - **avatar** : un de ses personnages, avec d'autres images au choix (couvertures et bannières des œuvres où il apparaît), recadré au doigt ou aux curseurs ;
   - **bannière**, visible par la famille : bannière officielle ou scène d'épisode d'un anime de ses personnages, bannière d'un anime cherché, ou image d'un personnage ;
   - **icônes du menu** remplacées par ses personnages.

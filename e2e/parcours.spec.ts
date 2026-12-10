@@ -249,3 +249,45 @@ test('profil : thème d’après un personnage, autres images pour l’avatar, s
   await expect(page.locator('.theme-backdrop')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--primary'))).toBe('');
 });
+
+test('profil : fond réglable, personnage dans le menu, aperçu de sa page comme la famille', async ({ page }) => {
+  await start(page, 'Charlie');
+  await open(page, '/anime/21');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Luffy Monkey D.' }).click();
+  await expect(page.getByText('Luffy Monkey D. est à vous !')).toBeVisible();
+  await open(page, '/profil');
+  const theme = page.getByRole('region', { name: 'Mon thème' });
+  await theme.getByRole('button', { name: 'Luffy Monkey D.', exact: true }).click();
+  await expect(page.locator('.theme-backdrop.level-1 img')).toHaveCount(1);
+  // Le personnage est aussi dans le menu de gauche (affiché sur ordinateur).
+  await expect(page.locator('nav.tabbar-themed .side-character img')).toHaveAttribute('src', /character\/large\/40\.png$/);
+
+  // Fond marqué, avec la bannière de One Piece (en haut de la page, sur toute la largeur).
+  await theme.locator('label[for="fond-2"]').click();
+  await expect(page.getByText('Fond marqué.')).toBeVisible();
+  await theme.getByText('Une image liée à Luffy Monkey D.').click();
+  await theme.getByRole('button', { name: 'Bannière de ONE PIECE' }).click();
+  await expect(page.getByText('Image du fond enregistrée.')).toBeVisible();
+  await expect(page.locator('.theme-backdrop.level-2.is-wide img')).toHaveAttribute('src', /21-banner\.jpg$/);
+
+  // Aperçu : la page de Charlie comme la voit la famille, avec son thème.
+  await page.getByRole('link', { name: 'Voir mon profil comme la famille' }).click();
+  await expect(page.locator('main h1')).toHaveText('Charlie');
+  await expect(page.getByText('votre page telle que la famille la voit')).toBeVisible();
+  await expect(page.locator('.theme-backdrop.is-wide img')).toHaveCount(1);
+  await expectAccessible(page);
+  await page.getByRole('link', { name: /Tops 10/ }).click();
+  await expect(page).toHaveURL(/apercu=1/);
+  await page.getByRole('link', { name: 'Revenir à mon profil' }).click();
+  await expect(page.locator('main h1')).toHaveText('Mon profil');
+
+  // Robin voit le thème de Charlie sur sa page, et garde ses propres couleurs ailleurs.
+  await switchTo(page, 'Robin');
+  await open(page, '/membre/demo-0003-charlie');
+  await expect(page.locator('.theme-backdrop img')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--primary'))).not.toBe('');
+  await open(page, '/tops');
+  await expect(page.locator('.theme-backdrop')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--primary'))).toBe('');
+});

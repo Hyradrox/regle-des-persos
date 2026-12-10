@@ -3,10 +3,10 @@
  * mes personnages, mot de passe, déconnexion.
  */
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useSession } from '../backend/context';
 import type { DemoBackend } from '../backend/demo';
-import { DEFAULT_FRAME } from '../domain/profile';
+import { DEFAULT_FRAME, THEME_LEVELS } from '../domain/profile';
 import { errorMessage, validName } from '../domain/rules';
 import type { ProfilePatch } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner } from '../ui/components/basics';
@@ -32,6 +32,8 @@ export default function Profile() {
   // Top 10 de tous les temps : facultatif (sert à remplir le menu dans l'ordre de préférence).
   const topChars = useData(() => backend.topCharactersOf(me.id).catch(() => []), [backend, me.id]);
   const characters = (claims.data ?? []).map((c) => ({ id: c.characterId, name: c.characterName, image: c.characterImage }));
+  // Personnage du thème (pour proposer ses autres images en fond).
+  const themeCharacter = characters.find((c) => c.image === self?.theme) ?? null;
   const ordered = [...[...(topChars.data ?? [])].sort((a, b) => a.rank - b.rank).map((t) => t.characterImage), ...characters.map((c) => c.image)];
 
   const saveProfile = async (patch: ProfilePatch, ok: string) => {
@@ -72,6 +74,11 @@ export default function Profile() {
         <Avatar member={self} size={72} />
         <PageHeader title="Mon profil" subtitle={me.email} />
       </div>
+      <p>
+        <Link className="btn btn-secondary" to={`/membre/${me.id}?apercu=1`}>
+          Voir mon profil comme la famille
+        </Link>
+      </p>
 
       <section className="card stack" aria-labelledby="pseudo-title">
         <h2 id="pseudo-title" className="card-title">
@@ -160,19 +167,46 @@ export default function Profile() {
         </h2>
         {characters.length ? (
           <>
-            <p className="small">L’application prend les couleurs du personnage choisi, et il apparaît en fond sur tous vos écrans, menus compris. Seul vous voyez votre thème.</p>
+            <p className="small">L’application prend les couleurs du personnage choisi ; il apparaît en fond et dans le menu de gauche (sur ordinateur). La famille voit votre thème sur votre page.</p>
             <div className="avatar-choices">
               <button type="button" className={`avatar-choice${!self?.theme ? ' on' : ''}`} aria-pressed={!self?.theme} disabled={busy} onClick={() => void saveProfile({ theme: null }, 'Couleurs d’origine.')}>
                 <span className="theme-swatch" aria-hidden="true" />
                 <span>D’origine</span>
               </button>
               {characters.map((c) => (
-                <button key={c.id} type="button" className={`avatar-choice${self?.theme === c.image ? ' on' : ''}`} aria-pressed={self?.theme === c.image} disabled={busy} onClick={() => void saveProfile({ theme: c.image }, `${c.name} donne ses couleurs à l’application.`)}>
+                <button key={c.id} type="button" className={`avatar-choice${self?.theme === c.image ? ' on' : ''}`} aria-pressed={self?.theme === c.image} disabled={busy} onClick={() => void saveProfile({ theme: c.image, themeBackground: null }, `${c.name} donne ses couleurs à l’application.`)}>
                   <img src={c.image} alt="" width={56} height={56} loading="lazy" />
                   <span>{c.name}</span>
                 </button>
               ))}
             </div>
+            {self?.theme ? (
+              <>
+                <fieldset className="segmented">
+                  <legend>Présence du fond</legend>
+                  {THEME_LEVELS.map((l) => (
+                    <span key={l.value} className="segment">
+                      <input type="radio" name="theme-level" id={`fond-${l.value}`} checked={self.themeLevel === l.value} disabled={busy} onChange={() => void saveProfile({ themeLevel: l.value }, `Fond ${l.label.toLowerCase()}.`)} />
+                      <label htmlFor={`fond-${l.value}`}>{l.label}</label>
+                    </span>
+                  ))}
+                </fieldset>
+                <div className="stack">
+                  <h3 className="small-title">Image du fond</h3>
+                  <p>
+                    <button type="button" className="btn btn-secondary btn-sm" aria-pressed={!self.themeBackground} disabled={busy || !self.themeBackground} onClick={() => void saveProfile({ themeBackground: null }, 'Le personnage est en fond.')}>
+                      Le personnage lui-même
+                    </button>
+                  </p>
+                  {themeCharacter ? (
+                    <details className="gallery-group">
+                      <summary>Une image liée à {themeCharacter.name}</summary>
+                      <CharacterGalleryPicker character={themeCharacter} mode="background" selected={self.themeBackground} onPick={(themeBackground) => void saveProfile({ themeBackground }, 'Image du fond enregistrée.')} />
+                    </details>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
           </>
         ) : (
           <p className="muted">Prenez d’abord des personnages : l’application pourra prendre leurs couleurs.</p>
