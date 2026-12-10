@@ -7,8 +7,8 @@
  * - une seule requête à la fois, en respectant les en-têtes X-RateLimit-* ;
  * - en cas de dépassement (429), une attente courte puis un message clair.
  */
-import type { CharacterNode, MediaDetail, MediaRef, MediaType, Page } from '../types';
-import { toCharacter, toMediaDetail, toMediaRef, type RawCharacterEdge, type RawMedia } from './map';
+import type { MediaDetail, MediaRef, MediaType, Page } from '../types';
+import { safeImage, toMediaDetail, toMediaRef, type RawMedia } from './map';
 
 export const ANILIST_URL = 'https://graphql.anilist.co';
 const CACHE_PREFIX = 'regle-des-persos:cache:v1:';
@@ -46,22 +46,13 @@ const DETAIL_QUERY = `query ($id: Int) {
 }
 ${MEDIA_CARD}`;
 
-const CHARACTERS_QUERY = `query ($id: Int, $page: Int) {
-  Media(id: $id, isAdult: false) {
-    characters(page: $page, perPage: 25, sort: [ROLE, FAVOURITES_DESC]) {
-      pageInfo { hasNextPage currentPage }
-      edges { role node { id name { full native } image { large medium } } }
-    }
-  }
-}`;
-
 const DEFILE_QUERY = `query ($page: Int, $sort: [MediaSort], $genre: String) {
   Page(page: $page, perPage: 10) {
     pageInfo { hasNextPage currentPage }
     media(type: ANIME, sort: $sort, genre: $genre, isAdult: false, format_in: [TV, TV_SHORT, MOVIE, ONA, OVA]) {
       ...card
+      bannerImage
       relations { edges { relationType(version: 2) node { type format } } }
-      characters(perPage: 12, sort: [ROLE, FAVOURITES_DESC]) { edges { role node { id name { full native } image { large medium } } } }
     }
   }
 }
@@ -244,27 +235,16 @@ export async function getMedia(id: number): Promise<MediaDetail | null> {
   return data?.Media ? toMediaDetail(data.Media) : null;
 }
 
-interface CharactersData {
-  Media: { characters: { pageInfo: { hasNextPage: boolean; currentPage: number }; edges: RawCharacterEdge[] } } | null;
-}
-
-export async function getCharacters(animeId: number, page = 1): Promise<Page<CharacterNode>> {
-  const data = await gql<CharactersData | null>('characters', CHARACTERS_QUERY, { id: animeId, page }, 7 * 24 * HOUR);
-  const c = data?.Media?.characters;
-  if (!c) return { items: [], hasNext: false, page };
-  return { items: c.edges.map(toCharacter), hasNext: c.pageInfo.hasNextPage, page: c.pageInfo.currentPage };
-}
-
 export interface DefileAnime extends MediaCardInfo {
-  characters: CharacterNode[];
-  /** Saison 2, 3… : suite d'une série TV (souvent les mêmes personnages). */
+  banner: string | null;
+  /** Saison 2, 3… : suite d'une série TV (ses personnages sont dans l'anime complet). */
   isSequel: boolean;
 }
 
 interface DefileData {
   Page: {
     pageInfo: { hasNextPage: boolean; currentPage: number };
-    media: (RawMedia & { relations?: { edges: { relationType: string; node: { type: string; format: string | null } }[] }; characters?: { edges: RawCharacterEdge[] } })[];
+    media: (RawMedia & { relations?: { edges: { relationType: string; node: { type: string; format: string | null } }[] } })[];
   };
 }
 
@@ -273,7 +253,7 @@ export function isTvSequel(edges: { relationType: string; node: { type: string; 
   return (edges ?? []).some((e) => e.relationType === 'PREQUEL' && e.node.type === 'ANIME' && (e.node.format === 'TV' || e.node.format === 'TV_SHORT'));
 }
 
-/** Page du défilé : 10 anime avec leurs 12 personnages principaux, en une seule requête. */
+/** Page du défilé : 10 anime (leurs personnages se chargent ensuite, toutes saisons réunies). */
 export async function defilePage(p: { page: number; sort: MediaSort; genre?: string }): Promise<Page<DefileAnime>> {
   const data = await gql<DefileData>('defile', DEFILE_QUERY, { page: p.page, sort: [p.sort], genre: p.genre || undefined }, 6 * HOUR);
   return {
@@ -285,7 +265,7 @@ export async function defilePage(p: { page: number; sort: MediaSort; genre?: str
       year: m.startDate?.year ?? null,
       genres: (m.genres ?? []).filter((g) => g !== 'Hentai'),
       score: m.averageScore ?? null,
-      characters: (m.characters?.edges ?? []).map(toCharacter),
+      banner: m.bannerImage ? safeImage(m.bannerImage, '') || null : null,
       isSequel: isTvSequel(m.relations?.edges),
     })),
   };

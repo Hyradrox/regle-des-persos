@@ -29,7 +29,7 @@ export interface RawMedia {
 
 export interface RawCharacterEdge {
   role?: 'MAIN' | 'SUPPORTING' | 'BACKGROUND' | null;
-  node: { id: number; name: { full?: string | null; native?: string | null }; image?: { large?: string | null; medium?: string | null } | null };
+  node: { id: number; name: { full?: string | null; native?: string | null }; image?: { large?: string | null; medium?: string | null } | null; favourites?: number | null };
 }
 
 /** Image AniList seulement (les autres adresses sont refusées, ici comme dans la base). */
@@ -87,6 +87,7 @@ export function toCharacter(e: RawCharacterEdge): CharacterNode {
     nativeName: e.node.name.native?.trim() || null,
     image: safeImage(e.node.image?.large ?? e.node.image?.medium, DEFAULT_CHARACTER),
     role: e.role ?? null,
+    ...(typeof e.node.favourites === 'number' ? { favourites: e.node.favourites } : {}),
   };
 }
 

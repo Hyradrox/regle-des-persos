@@ -3,7 +3,8 @@
 Application web pour la famille, sur téléphone et ordinateur :
 
 - **Top personnages par anime** : chacun choisit son top 1, 3 ou 5 des personnages d'un anime. **Un personnage n'appartient qu'à une seule personne** : une fois choisi, personne d'autre ne peut le prendre.
-- **Défilé** : les anime passent un par un (les plus populaires, les tendances ou un genre) ; on touche ses personnages préférés dans l'ordre, et dès que le top est complet il est enregistré et l'anime suivant arrive tout seul. Les saisons suivantes (saison 2, 3…) sont cachées par défaut.
+- **Anime complet** : les saisons, films et suites d'un même anime sont réunis (L'Attaque des Titans = 6 saisons), avec **tous** leurs personnages fusionnés, sans doublon, du plus important au moins connu. La page d'une saison 2 renvoie à l'anime complet.
+- **Défilé** : les anime complets passent un par un (les plus populaires, les tendances ou un genre) ; on touche ses personnages préférés dans l'ordre, et dès que le top est complet il est enregistré et l'anime suivant arrive tout seul.
 - **Tournoi** : vos personnages s'affrontent deux par deux, vous choisissez votre préféré à chaque fois ; le tableau désigne votre **Top 10 personnages de tous les temps**, visible par la famille. On peut annuler un choix, s'arrêter et reprendre.
 - **Tops 10** : anime, manga, tout confondu, et un top 10 par genre.
 - **Ma liste** : tout ce qu'on a vu ou lu (et ce qu'on veut voir), avec statut, note et avancement.
@@ -52,6 +53,10 @@ src/ui/               composants, chargement des données
 tests/                Vitest (dont PGlite)
 e2e/                  Playwright
 ```
+
+## Apparence
+
+Thème sombre « nuit violette » par défaut, clair si l'appareil est en mode clair ; cartes de personnages façon collection, dégradé violet → rose, squelettes de chargement. Polices servies par le site (aucun service tiers) : [Unbounded](https://github.com/googlefonts/unbounded) et [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), licence SIL Open Font License 1.1, via les paquets Fontsource.
 
 ## Données personnelles
 

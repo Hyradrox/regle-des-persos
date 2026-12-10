@@ -46,11 +46,29 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
   );
 }
 
-export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function EmptyState({ children, action, icon = '✨' }: { children: ReactNode; action?: ReactNode; icon?: string }) {
   return (
     <div className="empty">
+      <span className="empty-icon" aria-hidden="true">
+        {icon}
+      </span>
       <p>{children}</p>
       {action}
+    </div>
+  );
+}
+
+/** Cartes grises animées pendant le chargement (plus agréable qu'un simple texte). */
+export function SkeletonGrid({ count = 8, label = 'Chargement…' }: { count?: number; label?: string }) {
+  return (
+    <div className="skeleton-grid" role="status" aria-label={label}>
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className="skeleton-card" aria-hidden="true">
+          <span className="skeleton skeleton-img" />
+          <span className="skeleton skeleton-line" />
+          <span className="skeleton skeleton-line short" />
+        </span>
+      ))}
     </div>
   );
 }

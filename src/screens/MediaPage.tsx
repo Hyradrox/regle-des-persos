@@ -4,14 +4,15 @@
  */
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
-import { getCharacters, getMedia } from '../anilist/client';
+import { getMedia } from '../anilist/client';
+import { franchiseCharacters, getFranchise, mergeCharacters, type Franchise } from '../anilist/franchise';
 import { frenchInfos, frenchSummary, googleTranslateUrl } from '../anilist/french';
 import { formatLabel, mediaStatusLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { genreLabel } from '../domain/genres';
 import { errorMessage, firstFreeRank, LIBRARY_STATUSES, lockedCharacters, rankingAccepts, rankingLabel, RANKING_SIZE, shrinkEffect, statusLabel, TOP_SIZES } from '../domain/rules';
 import type { CharacterNode, Claim, LibraryStatus, MediaDetail, MediaRef, MediaType, RankingKey, TopSize } from '../types';
-import { Avatar, ErrorBox, Loading, MemberName, PageHeader } from '../ui/components/basics';
+import { Avatar, ErrorBox, Loading, MemberName, PageHeader, SkeletonGrid } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
 import { CharacterCard, mediaPath } from '../ui/components/media';
 import { useData } from '../ui/useData';
@@ -171,7 +172,7 @@ function RankingControl({ media, genres }: { media: MediaRef; genres: string[] }
 // ---------------------------------------------------------------------------------------
 // Top de personnages (anime)
 // ---------------------------------------------------------------------------------------
-function CharacterTop({ anime }: { anime: MediaRef }) {
+function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number[] }) {
   const { backend, me, memberById } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
@@ -181,8 +182,9 @@ function CharacterTop({ anime }: { anime: MediaRef }) {
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const first = useData(() => getCharacters(anime.id, 1), [anime.id], { live: false });
-  const characters = [...(first.data?.items ?? []), ...pages.flat()];
+  // Personnages de l'anime complet (toutes les saisons réunies), 25 par saison et par page.
+  const first = useData(() => franchiseCharacters(seasonIds, 1), [seasonIds.join(',')], { live: false });
+  const characters = mergeCharacters([first.data?.items ?? [], ...pages]);
   const ids = characters.map((c) => c.id);
   const board = useData(
     async () => {
@@ -210,7 +212,7 @@ function CharacterTop({ anime }: { anime: MediaRef }) {
   };
 
   if (first.error) return <ErrorBox error={first.error} onRetry={first.reload} />;
-  if (!first.data || !board.data) return <Loading label="Chargement des personnages…" />;
+  if (!first.data || !board.data) return <SkeletonGrid count={8} label="Chargement des personnages…" />;
   const { animeClaims, byChar, top, locked } = board.data;
   const mine = animeClaims.filter((c) => c.ownerId === me.id);
   const ranked = mine.filter((c) => c.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
@@ -236,7 +238,7 @@ function CharacterTop({ anime }: { anime: MediaRef }) {
   const loadMore = async () => {
     setLoadingMore(true);
     try {
-      const next = await getCharacters(anime.id, pages.length + 2);
+      const next = await franchiseCharacters(seasonIds, pages.length + 2);
       setPages((p) => [...p, next.items]);
       setHasNext(next.hasNext);
     } catch (e) {
@@ -409,6 +411,54 @@ function CharacterTop({ anime }: { anime: MediaRef }) {
 
 // ---------------------------------------------------------------------------------------
 
+/** Personnages d'un anime : réunis sur la première saison ; une saison suivante renvoie vers elle. */
+function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }) {
+  const franchise = useData<Franchise>(() => getFranchise(media.id), [media.id], { live: false });
+  if (franchise.error) return <ErrorBox error={franchise.error} onRetry={franchise.reload} />;
+  if (!franchise.data) return <SkeletonGrid count={6} label="Recherche des saisons…" />;
+  const { rootId, seasons } = franchise.data;
+  if (rootId !== media.id) {
+    const root = seasons.find((s) => s.id === rootId);
+    return (
+      <section className="card card-accent stack" aria-labelledby="season-title">
+        <h2 id="season-title" className="card-title">
+          Personnages
+        </h2>
+        <p>
+          Cette saison fait partie d’un anime complet ({seasons.length} saisons et films). Les personnages se choisissent sur l’anime complet, avec ceux de toutes les saisons.
+        </p>
+        <p>
+          <Link className="btn btn-primary" to={`/anime/${rootId}`}>
+            Choisir mes persos sur {root?.title ?? 'l’anime complet'}
+          </Link>
+        </p>
+      </section>
+    );
+  }
+  return (
+    <>
+      {seasons.length > 1 ? (
+        <details className="card seasons">
+          <summary>Anime complet : {seasons.length} saisons et films réunis</summary>
+          <ol className="season-list">
+            {seasons.map((s) => (
+              <li key={s.id}>
+                {s.id === media.id ? s.title : <Link to={`/anime/${s.id}`}>{s.title}</Link>}
+                <span className="muted">
+                  {' '}
+                  · {formatLabel(s.format)}
+                  {s.year ? ` ${s.year}` : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+      <CharacterTop anime={ref_} seasonIds={seasons.map((s) => s.id)} />
+    </>
+  );
+}
+
 function Detail({ media }: { media: MediaDetail }) {
   // Titre et présentation en français (Wikidata, Wikipédia), s'ils existent.
   const fr = useData(
@@ -478,7 +528,7 @@ function Detail({ media }: { media: MediaDetail }) {
           </a>
         </details>
       ) : null}
-      {media.type === 'ANIME' ? <CharacterTop anime={ref} /> : null}
+      {media.type === 'ANIME' ? <AnimeCharacters media={media} ref_={ref} /> : null}
     </>
   );
 }

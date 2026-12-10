@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { searchMedia, type MediaCardInfo, type MediaSort } from '../anilist/client';
 import { GENRES } from '../domain/genres';
 import type { MediaType } from '../types';
-import { EmptyState, ErrorBox, Loading, PageHeader, Tabs } from '../ui/components/basics';
+import { EmptyState, ErrorBox, PageHeader, SkeletonGrid, Tabs } from '../ui/components/basics';
 import { MediaCard, MediaGrid } from '../ui/components/media';
 import { useData, useDebounced } from '../ui/useData';
 import { useFrenchTitles } from '../ui/useFrench';
@@ -24,7 +24,7 @@ function Results({ type, search, genre, sort }: { type: MediaType; search: strin
   const french = useFrenchTitles(all);
 
   if (first.error) return <ErrorBox error={first.error} onRetry={first.reload} />;
-  if (!first.data) return <Loading label="Chargement depuis AniList…" />;
+  if (!first.data) return <SkeletonGrid count={8} label="Chargement depuis AniList…" />;
   const items = [...first.data.items, ...extra];
   const hasNext = more.hasNext ?? first.data.hasNext;
   if (!items.length) return <EmptyState>Aucun résultat. Essayez un autre titre (en anglais ou en japonais romanisé, par exemple « Shingeki no Kyojin »).</EmptyState>;

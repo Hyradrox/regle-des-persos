@@ -13,7 +13,13 @@ export const MANGA = [
   { id: 30002, type: 'MANGA', title: { romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク' }, coverImage: { large: IMG('media/manga/cover/medium/bx30002.png') }, format: 'MANGA', startDate: { year: 1989 }, genres: ['Action', 'Drama'], averageScore: 93 },
 ];
 
-/** Une saison 2 : cachée par défaut dans le défilé. */
+/** Liens entre saisons : L'Attaque des Titans saison 1 → saison 2. */
+const LINKS: Record<number, { type: string; to: number }[]> = {
+  16498: [{ type: 'SEQUEL', to: 20958 }],
+  20958: [{ type: 'PREQUEL', to: 16498 }],
+};
+
+/** Une saison 2 : fait partie de l'anime complet de la saison 1. */
 const SEQUEL = { id: 20958, type: 'ANIME', title: { romaji: 'Shingeki no Kyojin Season 2', english: 'Attack on Titan Season 2', native: null }, coverImage: { large: IMG('media/anime/cover/medium/bx20958.png') }, format: 'TV', startDate: { year: 2017 }, genres: ['Action'], averageScore: 84 };
 
 export const CHARACTERS: Record<number, { id: number; name: string; role: string }[]> = {
@@ -64,7 +70,7 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST' } });
     stats.requests += 1;
     const { query, variables } = route.request().postDataJSON() as { query: string; variables: Record<string, unknown> };
-    if (query.includes('relations')) {
+    if (query.includes('Page(') && query.includes('relations')) {
       // Défilé : une page d'anime avec leurs personnages (la saison 2 vient après sa saison 1).
       const pool = [ANIME[0], ANIME[1], SEQUEL, ANIME[2]];
       const media = (variables.page === 1 ? pool : []).map((m) => ({
@@ -74,6 +80,25 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
       }));
       return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: Number(variables.page) }, media } } });
     }
+    if (query.includes('s0: Media(')) {
+      // Personnages de toutes les saisons d'un anime (une requête groupée, page 1 seulement).
+      const data: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(variables)) {
+        if (!/^s\d+$/.test(k)) continue;
+        const list = variables.page === 1 ? (CHARACTERS[Number(v)] ?? []) : [];
+        data[k] = { characters: { pageInfo: { hasNextPage: false }, edges: list.map((c, i) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) }, favourites: 1000 - i } })) } };
+      }
+      return json(route, { data });
+    }
+    if (!query.includes('Page(') && query.includes('relations')) {
+      // Chaîne des saisons : l'œuvre et ses liens sur 3 niveaux.
+      const all = [...ANIME, SEQUEL];
+      const nested = (id: number, depth: number): unknown => {
+        const m = all.find((x) => x.id === id);
+        return { id, type: 'ANIME', format: m?.format ?? 'TV', title: m?.title ?? { romaji: `Œuvre ${id}` }, coverImage: m?.coverImage ?? null, startDate: m?.startDate ?? null, ...(depth < 3 ? { relations: { edges: (LINKS[id] ?? []).map((l) => ({ relationType: l.type, node: nested(l.to, depth + 1) })) } } : {}) };
+      };
+      return json(route, { data: { Media: nested(Number(variables.id), 0) } });
+    }
     if (query.includes('Page(')) {
       const pool = variables.type === 'MANGA' ? MANGA : ANIME;
       const s = String(variables.search ?? '').toLowerCase();
@@ -82,7 +107,7 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
       return json(route, { data: { Page: { pageInfo: { hasNextPage: false, currentPage: 1 }, media } } });
     }
     const id = Number(variables.id);
-    const m = [...ANIME, ...MANGA].find((x) => x.id === id);
+    const m = [...ANIME, ...MANGA, SEQUEL].find((x) => x.id === id);
     if (query.includes('characters(')) {
       const edges = (CHARACTERS[id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } }));
       return json(route, { data: { Media: m ? { characters: { pageInfo: { hasNextPage: false, currentPage: 1 }, edges } } : null } });

@@ -1,17 +1,18 @@
 /**
- * Défilé : les anime passent un par un. On touche ses personnages préférés (l'ordre = le classement) ;
- * dès que le top est complet, il est enregistré et l'anime suivant arrive tout seul.
- * Les anime déjà traités (top choisi) ou passés ne reviennent pas.
+ * Défilé : les anime passent un par un, toutes saisons réunies (« anime complet ») avec tous leurs
+ * personnages. On touche ses préférés dans l'ordre ; dès que le top est complet, il est enregistré
+ * et l'anime suivant arrive tout seul. Les anime déjà traités ou passés ne reviennent pas.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { defilePage, type DefileAnime, type MediaSort } from '../anilist/client';
+import { franchiseCharacters, franchiseTitle, getFranchise, mergeCharacters } from '../anilist/franchise';
 import { formatLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { GENRES, genreLabel } from '../domain/genres';
 import { errorMessage, TOP_SIZES } from '../domain/rules';
-import type { Claim, Member, TopSize } from '../types';
-import { EmptyState, ErrorBox, Loading, MemberName, PageHeader } from '../ui/components/basics';
+import type { CharacterNode, Member, TopSize } from '../types';
+import { EmptyState, ErrorBox, MemberName, PageHeader, SkeletonGrid } from '../ui/components/basics';
 import { useToast } from '../ui/components/feedback';
 import { useData } from '../ui/useData';
 import { useFrenchTitles } from '../ui/useFrench';
@@ -43,38 +44,78 @@ const SORTS: { id: MediaSort; label: string }[] = [
 ];
 const ROLE: Record<string, string> = { MAIN: 'Principal', SUPPORTING: 'Secondaire', BACKGROUND: 'Figurant' };
 
+/** Personnages de l'anime complet, page après page. */
+function useFranchiseCharacters(seasonIds: number[] | null, pages: number) {
+  return useData(
+    async () => {
+      if (!seasonIds) return null;
+      const lists: CharacterNode[][] = [];
+      let hasNext = false;
+      for (let p = 1; p <= pages; p += 1) {
+        const r = await franchiseCharacters(seasonIds, p);
+        lists.push(r.items);
+        hasNext = r.hasNext;
+      }
+      return { items: mergeCharacters(lists), hasNext };
+    },
+    [seasonIds?.join(',') ?? '', pages],
+    { live: false },
+  );
+}
+
 interface StageProps {
   anime: DefileAnime;
   title: string;
   size: TopSize;
-  claims: Map<number, Claim>;
   memberById: Map<string, Member>;
   meId: string;
-  onDone: (id: number) => void;
-  onSkip: (id: number) => void;
+  isHandled: (rootId: number) => boolean;
+  onDone: (ids: number[]) => void;
+  onSkip: (ids: number[]) => void;
 }
 
 /** Un anime du défilé : choix des personnages, enregistrement automatique quand le top est plein. */
-function Stage({ anime, title, size, claims, memberById, meId, onDone, onSkip }: StageProps) {
+function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip }: StageProps) {
   const { backend } = useSession();
   const toast = useToast();
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  const [pages, setPages] = useState(1);
+  const [filter, setFilter] = useState('');
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const ref = { id: anime.id, type: anime.type, title, image: anime.image };
-  const free = anime.characters.filter((c) => !claims.has(c.id));
+  const franchise = useData(() => getFranchise(anime.id), [anime.id], { live: false });
+  const seasons = franchise.data?.seasons ?? [];
+  const rootId = franchise.data?.rootId ?? anime.id;
+  const root = seasons.find((s) => s.id === rootId);
+  const rootFrench = useFrenchTitles(root && rootId !== anime.id ? [{ id: root.id, type: 'ANIME' }] : []);
+  const displayTitle = franchiseTitle(rootId === anime.id || !root ? title : rootFrench({ id: root.id, type: 'ANIME', title: root.title }));
+  const chars = useFranchiseCharacters(franchise.data ? seasons.map((s) => s.id) : null, pages);
+  const ids = (chars.data?.items ?? []).map((c) => c.id);
+  const claims = useData(async () => new Map((await backend.claimsForCharacters(ids)).map((c) => [c.characterId, c])), [ids.join(',')]);
 
-  const save = async (ids: number[]) => {
+  // Une saison dont l'anime complet est déjà traité : on passe tout de suite.
+  const duplicate = Boolean(franchise.data && rootId !== anime.id && isHandled(rootId));
+  useEffect(() => {
+    if (duplicate) onSkip([anime.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duplicate]);
+
+  const ref = { id: rootId, type: 'ANIME' as const, title: displayTitle, image: root?.image ?? anime.image };
+  const characters = chars.data?.items ?? [];
+  const shown = filter.trim() ? characters.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : characters;
+  const free = characters.filter((c) => !claims.data?.has(c.id));
+
+  const save = async (selection: number[]) => {
     window.clearTimeout(timer.current);
     if (busy) return;
     setBusy(true);
     try {
       await backend.setTopSize(ref, size);
       let saved = 0;
-      for (const [i, id] of ids.entries()) {
-        const c = anime.characters.find((x) => x.id === id);
+      for (const [i, id] of selection.entries()) {
+        const c = characters.find((x) => x.id === id);
         if (!c) continue;
         try {
           await backend.claimCharacter(ref, { id: c.id, name: c.name, image: c.image }, i + 1);
@@ -83,8 +124,8 @@ function Stage({ anime, title, size, claims, memberById, meId, onDone, onSkip }:
           toast(`${c.name} : ${errorMessage(e)}`);
         }
       }
-      toast(saved ? `Top ${size} enregistré pour ${title} (${saved} perso${saved > 1 ? 's' : ''}).` : `Aucun personnage enregistré pour ${title}.`);
-      onDone(anime.id);
+      toast(saved ? `Top ${size} enregistré pour ${displayTitle} (${saved} perso${saved > 1 ? 's' : ''}).` : `Aucun personnage enregistré pour ${displayTitle}.`);
+      onDone([anime.id, rootId]);
     } catch (e) {
       toast(errorMessage(e));
       setBusy(false);
@@ -105,66 +146,117 @@ function Stage({ anime, title, size, claims, memberById, meId, onDone, onSkip }:
 
   return (
     <section className="stage" aria-labelledby="stage-title">
-      <div className="stage-head">
-        <img src={anime.image} alt="" width={90} height={128} />
-        <div>
+      <div className="stage-hero">
+        <img className="stage-backdrop" src={anime.banner ?? anime.image} alt="" />
+        <img className="stage-cover" src={ref.image} alt="" width={96} height={136} />
+        <div className="stage-info">
+          <p className="eyebrow">{seasons.length > 1 ? `Anime complet · ${seasons.length} saisons et films` : 'Anime'}</p>
           <h2 id="stage-title" className="stage-title">
-            <Link to={`/anime/${anime.id}`}>{title}</Link>
+            <Link to={`/anime/${rootId}`}>{displayTitle}</Link>
           </h2>
-          {meta ? <p className="small muted">{meta}</p> : null}
-          <p className="small" aria-live="polite">
-            {full ? (busy ? 'Enregistrement…' : 'Top complet : enregistrement…') : `Touchez vos ${size === 1 ? 'préféré' : `${size} préférés, dans l’ordre`} (${picked.length}/${size}).`}
-          </p>
+          {meta ? <p className="stage-meta">{meta}</p> : null}
         </div>
       </div>
-      {anime.characters.length ? (
-        <ul className="defile-grid">
-          {anime.characters.map((c) => {
-            const claim = claims.get(c.id);
-            const rank = picked.indexOf(c.id) + 1;
-            const owner = claim ? memberById.get(claim.ownerId) : undefined;
-            return (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  className={`pick-tile${rank ? ' on' : ''}${claim ? ' taken' : ''}`}
-                  aria-pressed={claim ? undefined : rank > 0}
-                  disabled={Boolean(claim) || busy}
-                  style={claim ? ({ '--member': owner?.color ?? '#888' } as React.CSSProperties) : undefined}
-                  onClick={() => toggle(c.id)}
-                >
-                  <img src={c.image} alt="" width={120} height={168} loading="lazy" />
-                  {rank ? <span className="rank-badge pick-rank">{rank}</span> : null}
-                  <span className="pick-tile-name">{c.name}</span>
-                  <span className="pick-tile-meta">
-                    {claim ? (
-                      claim.ownerId === meId ? (
-                        'Déjà à vous'
-                      ) : (
-                        <>
-                          À <MemberName member={owner} />
-                        </>
-                      )
-                    ) : c.role ? (
-                      ROLE[c.role]
-                    ) : (
-                      ''
-                    )}
-                  </span>
-                </button>
+
+      {seasons.length > 1 ? (
+        <details className="seasons">
+          <summary>Saisons réunies ({seasons.length})</summary>
+          <ol className="season-list">
+            {seasons.map((s) => (
+              <li key={s.id}>
+                {s.title}
+                <span className="muted">
+                  {' '}
+                  · {formatLabel(s.format)}
+                  {s.year ? ` ${s.year}` : ''}
+                </span>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+
+      <div className="pick-progress" aria-live="polite">
+        <span className="pick-dots" aria-hidden="true">
+          {Array.from({ length: size }, (_, i) => (
+            <span key={i} className={i < picked.length ? 'dot-on' : undefined} />
+          ))}
+        </span>
+        <span>{full ? (busy ? 'Enregistrement…' : 'Top complet : enregistrement…') : size === 1 ? 'Touchez votre préféré.' : `Touchez vos ${size} préférés, dans l’ordre (${picked.length}/${size}).`}</span>
+      </div>
+
+      {franchise.error || chars.error ? (
+        <ErrorBox error={franchise.error ?? chars.error} onRetry={franchise.error ? franchise.reload : chars.reload} />
+      ) : !chars.data || !claims.data ? (
+        <SkeletonGrid count={8} />
+      ) : characters.length ? (
+        <>
+          {characters.length > 18 ? (
+            <div className="field field-search">
+              <label htmlFor="defile-filter" className="sr-only">
+                Chercher un personnage
+              </label>
+              <input id="defile-filter" type="search" placeholder={`Chercher parmi ${characters.length} personnages…`} value={filter} onChange={(e) => setFilter(e.target.value)} maxLength={60} />
+            </div>
+          ) : null}
+          <ul className="defile-grid">
+            {shown.map((c) => {
+              const claim = claims.data?.get(c.id);
+              const rank = picked.indexOf(c.id) + 1;
+              const owner = claim ? memberById.get(claim.ownerId) : undefined;
+              return (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    className={`pick-tile${rank ? ' on' : ''}${claim ? ' taken' : ''}`}
+                    aria-pressed={claim ? undefined : rank > 0}
+                    disabled={Boolean(claim) || busy}
+                    style={claim ? ({ '--member': owner?.color ?? '#888' } as React.CSSProperties) : undefined}
+                    onClick={() => toggle(c.id)}
+                  >
+                    <img src={c.image} alt="" width={150} height={200} loading="lazy" />
+                    {rank ? <span className="rank-badge pick-rank">{rank}</span> : null}
+                    <span className="pick-tile-text">
+                      <span className="pick-tile-name">{c.name}</span>
+                      <span className="pick-tile-meta">
+                        {claim ? (
+                          claim.ownerId === meId ? (
+                            'Déjà à vous'
+                          ) : (
+                            <>
+                              À <MemberName member={owner} />
+                            </>
+                          )
+                        ) : c.role ? (
+                          ROLE[c.role]
+                        ) : (
+                          ''
+                        )}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {chars.data.hasNext ? (
+            <p className="center">
+              <button type="button" className="btn btn-secondary" onClick={() => setPages((p) => p + 1)}>
+                Plus de personnages
+              </button>
+            </p>
+          ) : null}
+        </>
       ) : (
         <p className="muted">AniList ne liste aucun personnage pour cet anime.</p>
       )}
-      {!free.length && anime.characters.length ? <p className="notice">Tous ces personnages sont déjà pris : passez à l’anime suivant (ou défiez leurs propriétaires !).</p> : null}
+      {chars.data && !free.length && characters.length ? <p className="notice">Tous ces personnages sont déjà pris : passez à l’anime suivant (ou défiez leurs propriétaires !).</p> : null}
+
       <div className="button-row stage-actions">
         <button type="button" className="btn btn-primary" disabled={busy || !picked.length} onClick={() => void save(picked)}>
-          {full ? 'Enregistrer maintenant' : `Valider ${picked.length ? `(${picked.length})` : ''}`}
+          {full ? 'Enregistrer maintenant' : `Valider${picked.length ? ` (${picked.length})` : ''}`}
         </button>
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onSkip(anime.id)}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onSkip([anime.id, rootId])}>
           Passer cet anime
         </button>
       </div>
@@ -176,7 +268,6 @@ export default function Defile() {
   const { backend, me, memberById } = useSession();
   const [sort, setSort] = useState<MediaSort>(() => readJson<MediaSort>('tri', 'POPULARITY_DESC'));
   const [genre, setGenre] = useState(() => readJson<string>('genre', ''));
-  const [sequels, setSequels] = useState(() => readJson<boolean>('suites', false));
   const [size, setSize] = useState<TopSize>(() => readJson<TopSize>('taille', 3));
   const [pageCount, setPageCount] = useState(1);
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:${me.id}`, []));
@@ -187,130 +278,108 @@ export default function Defile() {
   const anime = (pages.data ?? []).flatMap((p) => p.items);
   const hasNext = pages.data?.[pages.data.length - 1]?.hasNext ?? false;
   const french = useFrenchTitles(anime);
-  const board = useData(
-    async () => {
-      const ids = anime.flatMap((a) => a.characters.map((c) => c.id));
-      const [tops, claims] = await Promise.all([backend.topsOf(me.id), backend.claimsForCharacters(ids)]);
-      return { topIds: new Set(tops.map((t) => t.animeId)), claims: new Map(claims.map((c) => [c.characterId, c])) };
-    },
-    [backend, me.id, anime.map((a) => a.id).join(',')],
-  );
+  const tops = useData(async () => new Set((await backend.topsOf(me.id)).map((t) => t.animeId)), [backend, me.id]);
 
-  const todo = anime.filter((a) => !skipped.includes(a.id) && !done.includes(a.id) && !board.data?.topIds.has(a.id) && (sequels || !a.isSequel));
-  const current = board.data ? todo[0] : undefined;
+  const handled = (id: number) => skipped.includes(id) || done.includes(id) || Boolean(tops.data?.has(id));
+  // Les saisons 2, 3… ne sont pas listées : elles font partie de l'anime complet de leur saison 1.
+  const todo = anime.filter((a) => !a.isSequel && !handled(a.id));
+  const current = tops.data ? todo[0] : undefined;
 
   /** Après chaque anime : on charge la page suivante avant d'arriver au bout. */
-  const advance = (remainingAfter: number) => {
-    if (remainingAfter < 3 && hasNext && !pages.loading) setPageCount((n) => n + 1);
+  const advance = () => {
+    if (todo.length - 1 < 3 && hasNext) setPageCount((n) => n + 1);
     window.setTimeout(() => announce.current?.focus(), 50);
   };
-  const resetList = () => setPageCount(1);
 
   const header = (
-    <PageHeader title="Défilé" subtitle="Touchez vos persos préférés : l’anime suivant arrive tout seul.">
-      <details className="card defile-settings">
-        <summary>Réglages du défilé</summary>
-        <div className="filters">
-          <div className="field">
-            <label htmlFor="defile-sort">Ordre</label>
-            <select
-              id="defile-sort"
-              value={sort}
-              onChange={(e) => {
-                setSort(e.target.value as MediaSort);
-                writeJson('tri', e.target.value);
-                resetList();
-              }}
-            >
-              {SORTS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+    <PageHeader title="Défilé">
+      <div className="defile-toolbar">
+        <fieldset className="segmented segmented-compact">
+          <legend className="sr-only">Taille de mon top pour chaque anime</legend>
+          {TOP_SIZES.map((s) => (
+            <span key={s} className="segment">
+              <input
+                type="radio"
+                name="defile-size"
+                id={`defile-${s}`}
+                checked={size === s}
+                onChange={() => {
+                  setSize(s);
+                  writeJson('taille', s);
+                }}
+              />
+              <label htmlFor={`defile-${s}`}>Top {s}</label>
+            </span>
+          ))}
+        </fieldset>
+        <details className="defile-settings">
+          <summary>Réglages</summary>
+          <div className="defile-settings-panel">
+            <div className="field">
+              <label htmlFor="defile-sort">Ordre</label>
+              <select
+                id="defile-sort"
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value as MediaSort);
+                  writeJson('tri', e.target.value);
+                  setPageCount(1);
+                }}
+              >
+                {SORTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="defile-genre">Genre</label>
+              <select
+                id="defile-genre"
+                value={genre}
+                onChange={(e) => {
+                  setGenre(e.target.value);
+                  writeJson('genre', e.target.value);
+                  setPageCount(1);
+                }}
+              >
+                <option value="">Tous</option>
+                {GENRES.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {skipped.length ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setSkipped([]);
+                  writeJson(`passes:${me.id}`, []);
+                }}
+              >
+                Revoir les {skipped.length} anime passés
+              </button>
+            ) : null}
           </div>
-          <div className="field">
-            <label htmlFor="defile-genre">Genre</label>
-            <select
-              id="defile-genre"
-              value={genre}
-              onChange={(e) => {
-                setGenre(e.target.value);
-                writeJson('genre', e.target.value);
-                resetList();
-              }}
-            >
-              <option value="">Tous</option>
-              {GENRES.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="check-row">
-            <input
-              id="defile-sequels"
-              type="checkbox"
-              checked={sequels}
-              onChange={(e) => {
-                setSequels(e.target.checked);
-                writeJson('suites', e.target.checked);
-              }}
-            />
-            <label htmlFor="defile-sequels">Montrer aussi les saisons suivantes</label>
-          </div>
-        </div>
-        {skipped.length ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setSkipped([]);
-              writeJson(`passes:${me.id}`, []);
-            }}
-          >
-            Revoir les {skipped.length} anime passés
-          </button>
-        ) : null}
-      </details>
-      <fieldset className="segmented">
-        <legend>Taille de mon top pour chaque anime</legend>
-        {TOP_SIZES.map((s) => (
-          <span key={s} className="segment">
-            <input
-              type="radio"
-              name="defile-size"
-              id={`defile-${s}`}
-              checked={size === s}
-              onChange={() => {
-                setSize(s);
-                writeJson('taille', s);
-              }}
-            />
-            <label htmlFor={`defile-${s}`}>Top {s}</label>
-          </span>
-        ))}
-      </fieldset>
+        </details>
+      </div>
     </PageHeader>
   );
 
-  if (pages.error) return (
+  if (pages.error || tops.error) return (
     <>
       {header}
-      <ErrorBox error={pages.error} onRetry={pages.reload} />
+      <ErrorBox error={pages.error ?? tops.error} onRetry={pages.error ? pages.reload : tops.reload} />
     </>
   );
-  if (board.error) return (
+  if (!pages.data || !tops.data) return (
     <>
       {header}
-      <ErrorBox error={board.error} onRetry={board.reload} />
-    </>
-  );
-  if (!pages.data || !board.data) return (
-    <>
-      {header}
-      <Loading label="Préparation du défilé…" />
+      <SkeletonGrid count={8} />
     </>
   );
 
@@ -322,37 +391,41 @@ export default function Defile() {
       </p>
       {current ? (
         <>
-          <p className="small muted defile-count">
-            {done.length ? `${done.length} anime fait${done.length > 1 ? 's' : ''} pendant ce défilé · ` : ''}
-            encore {todo.length}
-            {hasNext ? '+' : ''} à venir
+          <p className="defile-count">
+            {done.length ? <span className="tag tag-ok">{done.length} fait{done.length > 1 ? 's' : ''}</span> : null}
+            <span className="muted">
+              encore {todo.length}
+              {hasNext ? '+' : ''} à venir
+            </span>
           </p>
           <Stage
             key={current.id}
             anime={current}
             title={french(current)}
             size={size}
-            claims={board.data.claims}
             memberById={memberById}
             meId={me.id}
-            onDone={(id) => {
-              setDone((d) => [...d, id]);
-              advance(todo.length - 1);
+            isHandled={handled}
+            onDone={(ids) => {
+              setDone((d) => [...d, ...ids]);
+              advance();
             }}
-            onSkip={(id) => {
-              const next = [...skipped, id].slice(-500);
+            onSkip={(ids) => {
+              const next = [...skipped, ...ids].slice(-500);
               setSkipped(next);
               writeJson(`passes:${me.id}`, next);
-              advance(todo.length - 1);
+              advance();
             }}
           />
         </>
-      ) : pages.loading ? (
-        <Loading label="Anime suivants…" />
       ) : hasNext ? (
-        <EmptyState action={<button type="button" className="btn btn-primary" onClick={() => setPageCount((n) => n + 1)}>Charger la suite</button>}>Vous avez traité tous les anime chargés.</EmptyState>
+        <EmptyState icon="🎞️" action={<button type="button" className="btn btn-primary" onClick={() => setPageCount((n) => n + 1)}>Charger la suite</button>}>
+          Vous avez traité tous les anime chargés.
+        </EmptyState>
       ) : (
-        <EmptyState action={<Link className="btn btn-primary" to="/tournoi">Lancer le tournoi</Link>}>Plus aucun anime dans cette liste. Changez l’ordre ou le genre dans les réglages, ou passez au tournoi.</EmptyState>
+        <EmptyState icon="🏁" action={<Link className="btn btn-primary" to="/tournoi">Lancer le tournoi</Link>}>
+          Plus aucun anime dans cette liste. Changez l’ordre ou le genre dans les réglages, ou passez au tournoi.
+        </EmptyState>
       )}
       {done.length ? (
         <p className="center">

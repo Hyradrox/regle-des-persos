@@ -5,7 +5,7 @@ import { useSession } from '../backend/context';
 import { gameById } from '../domain/games';
 import { duelActions } from '../domain/rules';
 import type { Claim, Duel } from '../types';
-import { Avatar, ErrorBox, Loading, MemberName, PageHeader, plural } from '../ui/components/basics';
+import { Avatar, ErrorBox, MemberName, PageHeader, plural, SkeletonGrid, useDocumentTitle } from '../ui/components/basics';
 import { useData } from '../ui/useData';
 
 type Activity = { at: string; kind: 'claim'; claim: Claim } | { at: string; kind: 'duel'; duel: Duel };
@@ -14,6 +14,7 @@ export default function Home() {
   const { backend, me, self, memberById } = useSession();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
+  useDocumentTitle(`Bonjour ${self?.displayName ?? ''}`.trim());
   const data = useData(
     async () => {
       const [duels, mine, recent, library] = await Promise.all([backend.listDuels(), backend.claimsOf(me.id), backend.recentClaims(12), backend.libraryOf(me.id)]);
@@ -33,7 +34,7 @@ export default function Home() {
   if (!data.data) return (
     <>
       {header}
-      <Loading />
+      <SkeletonGrid count={4} />
     </>
   );
   const { duels, mine, recent, library } = data.data;
@@ -46,9 +47,40 @@ export default function Home() {
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 12);
 
+  const seen = library.filter((e) => e.status === 'termine').length;
+  const wins = duels.filter((d) => d.status === 'termine' && d.winnerId === me.id).length;
+
   return (
     <>
-      {header}
+      <section className="hero" aria-labelledby="hero-title">
+        <div className="hero-top">
+          <Avatar member={self} size={56} />
+          <div>
+            <p className="eyebrow">Règle des persos</p>
+            <h1 id="hero-title" tabIndex={-1}>
+              Bonjour {self?.displayName ?? ''}
+            </h1>
+          </div>
+        </div>
+        <p className="hero-sub">Choisissez vos persos avant les autres, classez vos œuvres et défiez la famille.</p>
+        <ul className="hero-stats" aria-label="Mes chiffres">
+          <li>
+            <Link to="/tops">
+              <strong>{mine.length}</strong> perso{mine.length > 1 ? 's' : ''}
+            </Link>
+          </li>
+          <li>
+            <Link to="/liste">
+              <strong>{seen}</strong> vu{seen > 1 ? 's' : ''} ou lu{seen > 1 ? 's' : ''}
+            </Link>
+          </li>
+          <li>
+            <Link to="/duels">
+              <strong>{wins}</strong> victoire{wins > 1 ? 's' : ''}
+            </Link>
+          </li>
+        </ul>
+      </section>
       <form
         className="search-hero"
         role="search"
@@ -109,20 +141,6 @@ export default function Home() {
         </section>
       ) : null}
 
-      <section className="kpis" aria-label="Mes chiffres">
-        <Link className="kpi" to="/tops">
-          <span className="kpi-value">{mine.length}</span>
-          <span className="kpi-label">{mine.length > 1 ? 'personnages à moi' : 'personnage à moi'}</span>
-        </Link>
-        <Link className="kpi" to="/liste">
-          <span className="kpi-value">{library.filter((e) => e.status === 'termine').length}</span>
-          <span className="kpi-label">œuvres vues ou lues</span>
-        </Link>
-        <Link className="kpi" to="/duels">
-          <span className="kpi-value">{duels.filter((d) => d.status === 'termine' && d.winnerId === me.id).length}</span>
-          <span className="kpi-label">duels gagnés</span>
-        </Link>
-      </section>
       {waiting.length ? <p className="small muted">{plural(waiting.length, 'défi envoyé attend', 'défis envoyés attendent')} une réponse.</p> : null}
 
       {!mine.length ? (

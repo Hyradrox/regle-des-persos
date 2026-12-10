@@ -92,3 +92,24 @@ test('menu (téléphone) : toutes les sections', async ({ page, isMobile }) => {
   await expect(page.locator('main h1')).toHaveText('Tournoi');
   await expect(nav.getByRole('link', { name: 'Menu' })).toHaveAttribute('aria-current', 'page');
 });
+
+test('anime complet : saisons réunies, personnages fusionnés, une saison renvoie à l’anime complet', async ({ page }) => {
+  await start(page, 'Robin');
+  await open(page, '/defile');
+  await page.getByRole('button', { name: 'Passer cet anime' }).click(); // Dragon Ball Z
+  await page.getByRole('button', { name: 'Passer cet anime' }).click(); // One Piece
+  const stage = page.locator('.stage');
+  await expect(stage.getByRole('heading', { level: 2 })).toHaveText("L'Attaque des Titans");
+  await expect(stage.getByText('Anime complet · 2 saisons et films')).toBeVisible();
+  // Eren est dans les deux saisons : une seule carte.
+  await expect(stage.locator('.pick-tile', { hasText: 'Eren Yeager' })).toHaveCount(1);
+  await expect(stage.locator('.pick-tile', { hasText: 'Mikasa Ackerman' })).toHaveCount(1);
+  await expectAccessible(page);
+
+  await open(page, '/anime/20958');
+  await expect(page.getByText('Cette saison fait partie d’un anime complet')).toBeVisible();
+  await page.getByRole('link', { name: /Choisir mes persos sur/ }).click();
+  await expect(page.locator('main h1')).toHaveText("L'Attaque des Titans");
+  await expect(page.getByText('Anime complet : 2 saisons et films réunis')).toBeVisible();
+  await expect(page.locator('.char-card', { hasText: 'Eren Yeager' })).toHaveCount(1);
+});

@@ -1,6 +1,6 @@
 /** Client AniList : conversion des données, cache, file d'attente, limite de débit (fetch simulé). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AniListError, clearAniListCache, getCharacters, getMedia, RateLimitError, resetRateLimitForTests, searchMedia } from '../src/anilist/client';
+import { AniListError, clearAniListCache, getMedia, isTvSequel, RateLimitError, resetRateLimitForTests, searchMedia } from '../src/anilist/client';
 import { DEFAULT_CHARACTER, DEFAULT_COVER, displayTitle, formatLabel, plainText, safeImage, toCharacter } from '../src/anilist/map';
 
 const COVER = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx813.png';
@@ -62,16 +62,13 @@ describe('requêtes', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('détail et personnages', async () => {
+  it('détail ; détection des saisons suivantes', async () => {
     fetchMock.mockResolvedValueOnce(reply({ data: { Media: { ...dbz, description: 'A<br>B', episodes: 291, status: 'FINISHED', bannerImage: null } } }));
     const m = await getMedia(813);
     expect(m).toMatchObject({ id: 813, episodes: 291, description: 'A\nB', genres: ['Action'] });
-    fetchMock.mockResolvedValueOnce(
-      reply({ data: { Media: { characters: { pageInfo: { hasNextPage: false, currentPage: 1 }, edges: [{ role: 'MAIN', node: { id: 246, name: { full: 'Gokuu Son', native: '孫悟空' }, image: { large: 'https://s4.anilist.co/file/anilistcdn/character/large/246.png' } } }] } } } }),
-    );
-    const c = await getCharacters(813);
-    expect(c.items).toEqual([{ id: 246, name: 'Gokuu Son', nativeName: '孫悟空', image: 'https://s4.anilist.co/file/anilistcdn/character/large/246.png', role: 'MAIN' }]);
-    expect(c.hasNext).toBe(false);
+    // Suite TV : la préquelle est une série TV (pas un film ni une OVA).
+    expect(isTvSequel([{ relationType: 'PREQUEL', node: { type: 'ANIME', format: 'TV' } }])).toBe(true);
+    expect(isTvSequel([{ relationType: 'PREQUEL', node: { type: 'ANIME', format: 'OVA' } }])).toBe(false);
   });
 
   it('œuvre introuvable ou réservée aux adultes : null', async () => {

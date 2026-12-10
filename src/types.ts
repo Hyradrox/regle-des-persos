@@ -34,6 +34,8 @@ export interface MediaDetail extends MediaRef {
 export interface CharacterNode extends CharacterRef {
   nativeName: string | null;
   role: 'MAIN' | 'SUPPORTING' | 'BACKGROUND' | null;
+  /** Nombre de fans sur AniList (tri des personnages fusionnés). */
+  favourites?: number;
 }
 
 export interface Page<T> {

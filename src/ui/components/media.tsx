@@ -12,12 +12,20 @@ export function mediaPath(m: Pick<MediaRef, 'id' | 'type'>): string {
   return `/${m.type === 'ANIME' ? 'anime' : 'manga'}/${m.id}`;
 }
 
-export function MediaCard({ media, extra }: { media: MediaRef & Partial<Pick<MediaCardInfo, 'format' | 'year'>>; extra?: ReactNode }) {
+export function MediaCard({ media, extra }: { media: MediaRef & Partial<Pick<MediaCardInfo, 'format' | 'year' | 'score'>>; extra?: ReactNode }) {
   const meta = [media.type === 'MANGA' ? 'Manga' : null, formatLabel(media.format ?? null) || null, media.year ?? null].filter(Boolean).join(' · ');
   return (
     <article className="media-card">
       <Link to={mediaPath(media)} className="media-link">
-        <img src={media.image} alt="" loading="lazy" width={230} height={325} />
+        <span className="media-poster">
+          <img src={media.image} alt="" loading="lazy" width={230} height={325} />
+          {media.score ? (
+            <span className="score-chip">
+              <span aria-hidden="true">★</span> {media.score}
+              <span className="sr-only"> % sur AniList</span>
+            </span>
+          ) : null}
+        </span>
         <span className="media-title">{media.title}</span>
       </Link>
       {meta ? <span className="media-meta">{meta}</span> : null}
@@ -46,12 +54,15 @@ export function MediaLine({ media, children, rank }: { media: MediaRef; children
   );
 }
 
-export function CharacterCard({ image, name, children, highlight }: { image: string; name: string; children?: ReactNode; highlight?: string }) {
+export function CharacterCard({ image, name, children, highlight, badge }: { image: string; name: string; children?: ReactNode; highlight?: string; badge?: ReactNode }) {
   return (
     <article className={`char-card${highlight ? ' char-taken' : ''}`} style={highlight ? ({ '--member': highlight } as React.CSSProperties) : undefined}>
-      <img src={image} alt="" loading="lazy" width={150} height={210} />
-      <h3 className="char-name">{name}</h3>
-      {children}
+      <span className="char-visual">
+        <img src={image} alt="" loading="lazy" width={150} height={210} />
+        {badge ? <span className="char-badge">{badge}</span> : null}
+        <h3 className="char-name">{name}</h3>
+      </span>
+      <span className="char-body">{children}</span>
     </article>
   );
 }
