@@ -59,6 +59,8 @@ export interface Member {
   banner: Banner | null;
   /** Images de personnages à la place des icônes du menu. */
   menuImages: MenuImages;
+  /** Thème : image du personnage dont l'application prend les couleurs (et qu'on voit en fond). */
+  theme: string | null;
 }
 
 /** Modification du profil : seuls les champs donnés changent. */
@@ -68,6 +70,7 @@ export interface ProfilePatch {
   avatarFrame?: AvatarFrame;
   banner?: Banner | null;
   menuImages?: MenuImages;
+  theme?: string | null;
 }
 
 /** Personnage possédé : un personnage n'appartient qu'à une seule personne. */

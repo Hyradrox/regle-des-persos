@@ -83,16 +83,29 @@ as $$
   end
 $$;
 
+-- Bannière : une image AniList, ou une scène d'épisode (miniature fournie à AniList par la
+-- plateforme de streaming, hébergée par Crunchyroll).
+create or replace function public.valid_banner(u text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$ select public.valid_image(u) or (u ~ '^https://img1\.ak\.crunchyroll\.com/[^\s"''<>]+$' and char_length(u) <= 500) $$;
+
 -- Personnalisation du profil (modifiable par chacun pour lui-même, voir les droits plus bas) :
 --   cadrage de l'avatar : point visé (x, y en %) et zoom (100 à 300 %) ;
 --   bannière : image AniList et position verticale (en %) ;
---   images du menu : un personnage à la place de l'icône de chaque section.
+--   images du menu : un personnage à la place de l'icône de chaque section ;
+--   thème : l'image d'un personnage, dont l'application prend les couleurs.
 alter table public.profiles add column if not exists avatar_x smallint not null default 50 check (avatar_x between 0 and 100);
 alter table public.profiles add column if not exists avatar_y smallint not null default 0 check (avatar_y between 0 and 100);
 alter table public.profiles add column if not exists avatar_zoom smallint not null default 100 check (avatar_zoom between 100 and 300);
-alter table public.profiles add column if not exists banner_url text check (banner_url is null or public.valid_image(banner_url));
+alter table public.profiles add column if not exists banner_url text;
+alter table public.profiles drop constraint if exists profiles_banner_url_check;
+alter table public.profiles add constraint profiles_banner_url_check check (banner_url is null or public.valid_banner(banner_url));
 alter table public.profiles add column if not exists banner_y smallint not null default 30 check (banner_y between 0 and 100);
 alter table public.profiles add column if not exists menu_images jsonb check (menu_images is null or public.valid_menu_images(menu_images));
+alter table public.profiles add column if not exists theme_url text check (theme_url is null or public.valid_image(theme_url));
 
 -- ---------------------------------------------------------------------------------------
 -- Tops de personnages par anime
@@ -654,7 +667,7 @@ end;
 $$;
 
 -- Profil : chacun modifie son pseudo, son avatar et sa personnalisation (pas le droit can_sort).
-grant update (display_name, avatar_url, avatar_x, avatar_y, avatar_zoom, banner_url, banner_y, menu_images) on table public.profiles to authenticated;
+grant update (display_name, avatar_url, avatar_x, avatar_y, avatar_zoom, banner_url, banner_y, menu_images, theme_url) on table public.profiles to authenticated;
 drop policy if exists "profil_modification" on public.profiles;
 create policy "profil_modification" on public.profiles for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
@@ -677,6 +690,8 @@ revoke execute on function public.valid_image(text) from public, anon;
 grant execute on function public.valid_image(text) to authenticated;
 revoke execute on function public.valid_menu_images(jsonb) from public, anon;
 grant execute on function public.valid_menu_images(jsonb) to authenticated;
+revoke execute on function public.valid_banner(text) from public, anon;
+grant execute on function public.valid_banner(text) to authenticated;
 
 do $$
 declare

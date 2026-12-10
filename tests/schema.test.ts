@@ -79,6 +79,15 @@ describe('comptes et profils', () => {
     for (const [sql, params] of refused) await expect(as(A, (tx) => tx.query(sql, params))).rejects.toThrow(/check constraint/);
   });
 
+  it('thème (image AniList) et bannière tirée d’une scène d’épisode (Crunchyroll) ; aucune autre adresse', async () => {
+    const SCENE = 'https://img1.ak.crunchyroll.com/i/spire1-tmb/abc_full.jpg';
+    await as(A, (tx) => tx.query(`update public.profiles set theme_url = $2, banner_url = $3 where id = $1`, [A, 'https://s4.anilist.co/file/anilistcdn/character/large/b1.png', SCENE]));
+    const { rows } = await as(A, (tx) => tx.query<{ banner_url: string }>('select banner_url from public.profiles where id = $1', [A]));
+    expect(rows[0].banner_url).toBe(SCENE);
+    await expect(as(A, (tx) => tx.query(`update public.profiles set theme_url = $2 where id = $1`, [A, SCENE]))).rejects.toThrow(/check constraint/);
+    await expect(as(A, (tx) => tx.query(`update public.profiles set banner_url = $2 where id = $1`, [A, 'https://img1.ak.crunchyroll.com.pirate.example/x.jpg']))).rejects.toThrow(/check constraint/);
+  });
+
   it('un visiteur non connecté n’a accès à rien', async () => {
     for (const t of ['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters']) {
       await expect(as(null, (tx) => tx.query(`select * from public.${t}`))).rejects.toThrow(/permission denied/);

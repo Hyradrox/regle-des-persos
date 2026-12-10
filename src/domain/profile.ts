@@ -42,6 +42,14 @@ export function validImageUrl(u: unknown): u is string {
   return typeof u === 'string' && u.startsWith(IMAGE_PREFIX) && u.length <= 500 && !/[\s"'<>]/.test(u);
 }
 
+/** Scènes d'épisodes (miniatures fournies à AniList, hébergées par Crunchyroll) : bannière seulement. */
+export const SCENE_PREFIX = 'https://img1.ak.crunchyroll.com/';
+
+/** Bannière : une image AniList, ou une scène d'épisode. */
+export function validBannerUrl(u: unknown): u is string {
+  return validImageUrl(u) || (typeof u === 'string' && u.startsWith(SCENE_PREFIX) && u.length <= 500 && !/[\s"'<>]/.test(u));
+}
+
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number.isFinite(v) ? v : min)));
 
 /** Valeurs entières dans les limites acceptées par la base. */
@@ -85,10 +93,11 @@ export function autoMenu(images: string[]): MenuImages {
 }
 
 /** Lecture prudente des colonnes de la base (absentes d'une ancienne base : valeurs par défaut). */
-export function readProfileExtras(r: Record<string, unknown>): { avatarFrame: AvatarFrame; banner: Banner | null; menuImages: MenuImages } {
+export function readProfileExtras(r: Record<string, unknown>): { avatarFrame: AvatarFrame; banner: Banner | null; menuImages: MenuImages; theme: string | null } {
   const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   const avatarFrame = clampFrame({ x: num(r.avatar_x, DEFAULT_FRAME.x), y: num(r.avatar_y, DEFAULT_FRAME.y), zoom: num(r.avatar_zoom, DEFAULT_FRAME.zoom) });
-  const banner = validImageUrl(r.banner_url) ? { url: r.banner_url, y: clamp(num(r.banner_y, DEFAULT_BANNER_Y), 0, 100) } : null;
+  const banner = validBannerUrl(r.banner_url) ? { url: r.banner_url, y: clamp(num(r.banner_y, DEFAULT_BANNER_Y), 0, 100) } : null;
+  const theme = validImageUrl(r.theme_url) ? r.theme_url : null;
   const menuImages: MenuImages = {};
   if (r.menu_images && typeof r.menu_images === 'object' && !Array.isArray(r.menu_images)) {
     for (const s of MENU_SECTIONS) {
@@ -96,5 +105,5 @@ export function readProfileExtras(r: Record<string, unknown>): { avatarFrame: Av
       if (validImageUrl(v)) menuImages[s.key] = v;
     }
   }
-  return { avatarFrame, banner, menuImages };
+  return { avatarFrame, banner, menuImages, theme };
 }

@@ -11,7 +11,7 @@ import { errorMessage, validName } from '../domain/rules';
 import type { ProfilePatch } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
-import { AvatarFramer, BannerEditor, MenuEditor } from '../ui/components/personnalisation';
+import { AvatarFramer, BannerEditor, CharacterGalleryPicker, MenuEditor, type CharacterChoice } from '../ui/components/personnalisation';
 import { useData } from '../ui/useData';
 
 const MIN_PASSWORD = 10;
@@ -26,6 +26,8 @@ export default function Profile() {
   const [pw2, setPw2] = useState('');
   const [pwError, setPwError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Personnage dont on montre les autres images (avatar). */
+  const [galleryFor, setGalleryFor] = useState<CharacterChoice | null>(null);
   const claims = useData(() => backend.claimsOf(me.id), [backend, me.id]);
   // Top 10 de tous les temps : facultatif (sert à remplir le menu dans l'ordre de préférence).
   const topChars = useData(() => backend.topCharactersOf(me.id).catch(() => []), [backend, me.id]);
@@ -110,12 +112,33 @@ export default function Profile() {
                 <span>Initiale</span>
               </button>
               {claims.data.map((c) => (
-                <button key={c.characterId} type="button" className={`avatar-choice${self?.avatarUrl === c.characterImage ? ' on' : ''}`} aria-pressed={self?.avatarUrl === c.characterImage} disabled={busy} onClick={() => void saveProfile({ avatarUrl: c.characterImage, avatarFrame: DEFAULT_FRAME }, `${c.characterName} est votre avatar.`)}>
+                <button key={c.characterId} type="button" className={`avatar-choice${self?.avatarUrl === c.characterImage ? ' on' : ''}`} aria-pressed={self?.avatarUrl === c.characterImage} disabled={busy}
+                  onClick={() => {
+                    setGalleryFor({ id: c.characterId, name: c.characterName, image: c.characterImage });
+                    void saveProfile({ avatarUrl: c.characterImage, avatarFrame: DEFAULT_FRAME }, `${c.characterName} est votre avatar.`);
+                  }}
+                >
                   <img src={c.characterImage} alt="" width={56} height={56} loading="lazy" />
                   <span>{c.characterName}</span>
                 </button>
               ))}
             </div>
+            {galleryFor ? (
+              <section className="stack" aria-labelledby="gallery-title">
+                <h3 id="gallery-title" className="small-title">
+                  Autres images de {galleryFor.name}
+                </h3>
+                <CharacterGalleryPicker
+                  key={galleryFor.id}
+                  character={galleryFor}
+                  mode="avatar"
+                  selected={self?.avatarUrl ?? null}
+                  onPick={(avatarUrl) => void saveProfile({ avatarUrl, avatarFrame: DEFAULT_FRAME }, 'Image choisie : recadrez-la ci-dessous.')}
+                />
+              </section>
+            ) : (
+              <p className="small muted">Touchez un personnage pour en faire votre avatar et voir ses autres images.</p>
+            )}
           </>
         ) : (
           <p className="muted">Prenez d’abord des personnages : vous pourrez en faire votre avatar.</p>
@@ -131,6 +154,31 @@ export default function Profile() {
         </section>
       ) : null}
 
+      <section className="card stack" aria-labelledby="theme-title">
+        <h2 id="theme-title" className="card-title">
+          Mon thème
+        </h2>
+        {characters.length ? (
+          <>
+            <p className="small">L’application prend les couleurs du personnage choisi, et il apparaît en fond sur tous vos écrans, menus compris. Seul vous voyez votre thème.</p>
+            <div className="avatar-choices">
+              <button type="button" className={`avatar-choice${!self?.theme ? ' on' : ''}`} aria-pressed={!self?.theme} disabled={busy} onClick={() => void saveProfile({ theme: null }, 'Couleurs d’origine.')}>
+                <span className="theme-swatch" aria-hidden="true" />
+                <span>D’origine</span>
+              </button>
+              {characters.map((c) => (
+                <button key={c.id} type="button" className={`avatar-choice${self?.theme === c.image ? ' on' : ''}`} aria-pressed={self?.theme === c.image} disabled={busy} onClick={() => void saveProfile({ theme: c.image }, `${c.name} donne ses couleurs à l’application.`)}>
+                  <img src={c.image} alt="" width={56} height={56} loading="lazy" />
+                  <span>{c.name}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="muted">Prenez d’abord des personnages : l’application pourra prendre leurs couleurs.</p>
+        )}
+      </section>
+
       <section className="card stack" aria-labelledby="banner-title">
         <h2 id="banner-title" className="card-title">
           Bannière
@@ -141,11 +189,11 @@ export default function Profile() {
 
       <section className="card stack" aria-labelledby="menu-title">
         <h2 id="menu-title" className="card-title">
-          Mon menu
+          Icônes du menu
         </h2>
         {characters.length ? (
           <>
-            <p className="small">Mettez vos personnages à la place des icônes du menu (barre du bas, barre de côté et page Menu).</p>
+            <p className="small">En plus du thème : vos personnages à la place des icônes (barre du bas, barre de côté, page Menu).</p>
             <MenuEditor key={JSON.stringify(self?.menuImages ?? {})} images={self?.menuImages ?? {}} characters={characters} ordered={ordered} busy={busy} onSave={(menuImages) => void saveProfile({ menuImages }, 'Menu enregistré.')} />
           </>
         ) : (

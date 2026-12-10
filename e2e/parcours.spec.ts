@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { GAMES } from '../src/domain/games';
+import { SCENE } from './anilist-mock';
 import { expectAccessible, open, start, switchTo } from './helpers';
 
 test('top personnages : un personnage choisi n’est plus disponible pour les autres', async ({ page }) => {
@@ -143,8 +144,8 @@ test('profil : pseudo et avatar visibles par la famille', async ({ page }) => {
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByText('Pseudo enregistré.')).toBeVisible();
   const avatar = page.getByRole('region', { name: 'Avatar' });
-  await avatar.getByRole('button', { name: /Luffy Monkey D\./ }).click();
-  await expect(avatar.getByRole('button', { name: /Luffy Monkey D\./ })).toHaveAttribute('aria-pressed', 'true');
+  await avatar.getByRole('button', { name: 'Luffy Monkey D.', exact: true }).click();
+  await expect(avatar.getByRole('button', { name: 'Luffy Monkey D.', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await open(page, '/famille');
   await expect(page.locator('.member-card', { hasText: 'Robin le pirate' })).toContainText('1 personnage');
 });
@@ -158,7 +159,7 @@ test('profil : avatar recadré, bannière et menu avec ses personnages, vus par 
   await expect(page.getByText('Zoro Roronoa est à vous !')).toBeVisible();
 
   await open(page, '/profil');
-  await page.getByRole('region', { name: 'Avatar' }).getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await page.getByRole('region', { name: 'Avatar' }).getByRole('button', { name: 'Luffy Monkey D.', exact: true }).click();
   await expect(page.getByText('Luffy Monkey D. est votre avatar.')).toBeVisible();
 
   // Recadrer : zoom et point visé, puis enregistrer.
@@ -179,7 +180,7 @@ test('profil : avatar recadré, bannière et menu avec ses personnages, vus par 
   await expect(page.locator('main > .profile-banner img')).toHaveAttribute('style', /50% 60%/);
 
   // Menu : Luffy à la place de l'icône du Défilé, puis le reste rempli automatiquement.
-  const menu = page.getByRole('region', { name: 'Mon menu' });
+  const menu = page.getByRole('region', { name: 'Icônes du menu' });
   await menu.getByLabel('Défilé').selectOption({ label: 'Luffy Monkey D.' });
   await menu.getByRole('button', { name: 'Enregistrer mon menu' }).click();
   await expect(page.getByText('Menu enregistré.')).toBeVisible();
@@ -202,4 +203,49 @@ test('profil : avatar recadré, bannière et menu avec ses personnages, vus par 
   await expect(page.locator('.member-head .avatar-photo img')).toHaveAttribute('style', /scale\(1\.8\)/);
   // …mais pas son menu : celui de Sam garde ses icônes.
   await expect(page.getByRole('navigation', { name: 'Navigation principale' }).locator('img.section-pic')).toHaveCount(0);
+});
+
+test('profil : thème d’après un personnage, autres images pour l’avatar, scène d’épisode en bannière', async ({ page }) => {
+  await start(page, 'Charlie');
+  await open(page, '/anime/21');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Luffy Monkey D.' }).click();
+  await expect(page.getByText('Luffy Monkey D. est à vous !')).toBeVisible();
+  await open(page, '/profil');
+
+  // Thème : Luffy en fond, et l'application prend sa couleur (orange, teinte ≈ 20°).
+  const theme = page.getByRole('region', { name: 'Mon thème' });
+  await theme.getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await expect(page.getByText('Luffy Monkey D. donne ses couleurs à l’application.')).toBeVisible();
+  await expect(page.locator('.theme-backdrop img')).toHaveAttribute('src', /character\/large\/40\.png$/);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--primary'))).toMatch(/^hsl\((19|20|21|22) /);
+  await expectAccessible(page);
+  await open(page, '/menu');
+  await expect(page.locator('.theme-backdrop img')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))).not.toBe('');
+
+  // Avatar : d'autres images de Luffy (la couverture de One Piece), à recadrer ensuite.
+  await open(page, '/profil');
+  const avatar = page.getByRole('region', { name: 'Avatar' });
+  await avatar.getByRole('button', { name: 'Luffy Monkey D.', exact: true }).click();
+  await avatar.getByRole('button', { name: 'Couverture de ONE PIECE' }).click();
+  await expect(page.getByText('Image choisie : recadrez-la ci-dessous.')).toBeVisible();
+  await expect(page.locator('.topbar .avatar-photo img')).toHaveAttribute('src', /bx21-xl\.png$/);
+  await expect(page.getByRole('region', { name: 'Recadrer mon avatar' })).toBeVisible();
+
+  // Bannière liée à Luffy : une scène d'un épisode de One Piece.
+  const banner = page.getByRole('region', { name: 'Bannière' });
+  await banner.getByLabel('Personnage').selectOption({ label: 'Luffy Monkey D.' });
+  await expect(banner.getByRole('button', { name: 'Bannière de ONE PIECE' })).toBeVisible();
+  await banner.getByText('ONE PIECE (2)').click();
+  await banner.getByRole('button', { name: /Scène 1 de ONE PIECE/ }).click();
+  await banner.getByRole('button', { name: 'Enregistrer la bannière' }).click();
+  await expect(page.getByText('Bannière enregistrée.')).toBeVisible();
+  await expect(page.locator('main > .profile-banner img')).toHaveAttribute('src', SCENE(1));
+  await expectAccessible(page);
+
+  // Retour aux couleurs d'origine.
+  await theme.getByRole('button', { name: /D’origine/ }).click();
+  await expect(page.locator('.theme-backdrop')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--primary'))).toBe('');
 });

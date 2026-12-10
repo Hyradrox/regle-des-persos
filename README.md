@@ -13,7 +13,11 @@ Application web pour la famille, sur téléphone et ordinateur :
 - **Ma liste** : tout ce qu'on a vu ou lu (et ce qu'on veut voir), avec statut, note et avancement.
 - **Duels** : on mise un de ses personnages contre celui d'un autre membre. La roue tire un jeu au hasard (Smash Bros., FIFA / EA FC, jeu de combat anime type Dragon Ball FighterZ, Mario Kart, Wii Sports). On joue pour de vrai, l'un déclare le gagnant, l'autre confirme, et **le gagnant prend le personnage du perdant**.
 - **Famille** : les tops, listes et victoires de chacun ; activité récente sur l'accueil.
-- **Profil personnalisé** : avatar (un de ses personnages) recadré au doigt ou aux curseurs (position et zoom), bannière (un personnage ou la bannière d'un anime) visible par la famille, et menu décoré avec ses personnages à la place des icônes.
+- **Profil personnalisé** :
+  - **thème** : l'application prend les couleurs d'un de ses personnages, qui apparaît en fond sur tous les écrans ;
+  - **avatar** : un de ses personnages, avec d'autres images au choix (couvertures et bannières des œuvres où il apparaît), recadré au doigt ou aux curseurs ;
+  - **bannière**, visible par la famille : bannière officielle ou scène d'épisode d'un anime de ses personnages, bannière d'un anime cherché, ou image d'un personnage ;
+  - **icônes du menu** remplacées par ses personnages.
 
 Les anime, manga, personnages et images viennent de l'[API publique d'AniList](https://docs.anilist.co/) (gratuite, sans clé, usage non commercial). Les contenus réservés aux adultes sont exclus.
 

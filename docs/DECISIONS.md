@@ -84,6 +84,10 @@ Demandé par l'utilisateur. Colonnes de `profiles`, modifiables par chacun pour 
 - bannière : `banner_url` (image AniList uniquement) et `banner_y` ; un personnage ou la bannière d'un anime (plus nette, cherchée via AniList) ;
 - menu : `menu_images`, un objet `{ section: image }` vérifié par `valid_menu_images` (sections en minuscules, au plus 12, images AniList). Chacun ne voit que son propre menu ; la famille voit l'avatar recadré et la bannière.
 
+- thème : `theme_url` (image AniList d'un personnage). Le site lit les pixels de l'image (AniList l'autorise : en-tête CORS), garde deux teintes vives (cheveux, yeux, tenue ; la peau et les couleurs ternes comptent peu) et en tire les variables CSS de couleur. Chaque couleur est ajustée pour un contraste d'au moins 4,5:1 (texte blanc sur les boutons, texte coloré sur le fond, modes sombre et clair) : `tests/theme.test.ts` le vérifie pour 24 teintes. Le personnage est aussi affiché en fond, fondu. Seul le membre voit son thème.
+
+Autres images d'un personnage : AniList n'en a qu'une. On propose les couvertures et bannières des œuvres où il apparaît (`Character.media`), à recadrer sur lui, et pour la bannière, les **scènes d'épisodes** que la plateforme de streaming fournit à AniList (`streamingEpisodes`). Ces scènes sont hébergées par Crunchyroll (`img1.ak.crunchyroll.com`) : seule adresse d'images ajoutée hors d'AniList (politique de contenu, contrainte `valid_banner`), et seulement pour la bannière. Les galeries de MyAnimeList (API Jikan) ont été écartées : le service ne répondait pas lors des essais (décembre 2026).
+
 Les outils (`src/ui/components/personnalisation.tsx`) se règlent au doigt ou à la souris (glisser l'aperçu) et au clavier (curseurs) ; rien n'est enregistré avant « Enregistrer ».
 
 ## Ordre des anime

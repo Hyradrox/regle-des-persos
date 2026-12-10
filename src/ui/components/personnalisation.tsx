@@ -6,10 +6,12 @@
  */
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { getMedia } from '../../anilist/client';
+import { characterGallery } from '../../anilist/gallery';
 import { autoMenu, clampFrame, DEFAULT_BANNER_Y, DEFAULT_FRAME, dragFrame, frameStyle, MENU_SECTIONS, ZOOM_MAX, type AvatarFrame, type Banner, type MenuImages, type MenuSection } from '../../domain/profile';
 import { errorMessage } from '../../domain/rules';
 import type { Member } from '../../types';
-import { Avatar } from './basics';
+import { useData } from '../useData';
+import { Avatar, ErrorBox, Loading } from './basics';
 import { Icon, type IconName } from './Layout';
 import { MediaPicker } from './media';
 
@@ -98,6 +100,7 @@ export function BannerEditor({ banner, characters, busy, onSave }: { banner: Ban
   const [draft, setDraft] = useState<Banner | null>(banner);
   const [loading, setLoading] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
+  const [linked, setLinked] = useState<CharacterChoice | null>(null);
   const drag = useDrag(
     () => draft?.y ?? DEFAULT_BANNER_Y,
     (from, _dx, dy) => setDraft((d) => (d ? { ...d, y: Math.min(100, Math.max(0, Math.round(from - dy / 1.6))) } : d)),
@@ -151,6 +154,19 @@ export function BannerEditor({ banner, characters, busy, onSave }: { banner: Ban
         {pickError ? <p className="notice notice-ko">{pickError}</p> : null}
         {characters.length ? (
           <>
+            <h3 className="small-title">Liée à un de mes personnages : bannières et scènes de ses anime</h3>
+            <div className="field">
+              <label htmlFor="banner-character">Personnage</label>
+              <select id="banner-character" value={linked?.id ?? ''} onChange={(e) => setLinked(characters.find((c) => String(c.id) === e.target.value) ?? null)}>
+                <option value="">Choisir…</option>
+                {characters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {linked ? <CharacterGalleryPicker character={linked} mode="banner" selected={draft?.url ?? null} onPick={(url) => setDraft({ url, y: 40 })} /> : null}
             <h3 className="small-title">Un de mes personnages</h3>
             <div className="avatar-choices">
               {characters.map((c) => (
@@ -229,6 +245,69 @@ export function MenuEditor({ images, characters, ordered, busy, onSave }: { imag
           Tout en icônes
         </button>
       </div>
+    </div>
+  );
+}
+
+function choice(url: string, label: string, selected: string | null, onPick: (url: string) => void) {
+  return (
+    <li key={url}>
+      <button type="button" aria-pressed={selected === url} onClick={() => onPick(url)}>
+        <img src={url} alt="" loading="lazy" />
+        <span className="sr-only">{label}</span>
+      </button>
+    </li>
+  );
+}
+
+/**
+ * Images liées à un personnage (AniList n'en a qu'une par personnage) : pour l'avatar, son image et
+ * les couvertures et bannières des œuvres où il apparaît (à recadrer) ; pour la bannière, les
+ * bannières officielles et des scènes d'épisodes.
+ */
+export function CharacterGalleryPicker({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+  const gallery = useData(() => characterGallery(character.id), [character.id], { live: false });
+  if (gallery.error) return <ErrorBox error={gallery.error} onRetry={gallery.reload} />;
+  if (!gallery.data) return <Loading label={`Images de ${character.name}…`} />;
+  const { works } = gallery.data;
+  const banners = works.filter((w) => w.banner);
+  const withScenes = works.filter((w) => w.scenes.length);
+  if (mode === 'avatar') {
+    const portraits = [
+      { url: gallery.data.image ?? character.image, label: `Image de ${character.name}` },
+      ...works.filter((w) => w.cover).map((w) => ({ url: w.cover as string, label: `Couverture de ${w.title}` })),
+    ];
+    return (
+      <div className="stack">
+        <p className="small muted">Couvertures et bannières des œuvres où {character.name} apparaît : choisissez, puis recadrez sur son visage.</p>
+        <ul className="gallery">{portraits.map((p) => choice(p.url, p.label, selected, onPick))}</ul>
+        {banners.length ? <ul className="gallery gallery-wide">{banners.map((w) => choice(w.banner as string, `Bannière de ${w.title}`, selected, onPick))}</ul> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="stack">
+      {banners.length ? (
+        <>
+          <h4 className="small-title">Bannières officielles</h4>
+          <ul className="gallery gallery-wide">{banners.map((w) => choice(w.banner as string, `Bannière de ${w.title}`, selected, onPick))}</ul>
+        </>
+      ) : null}
+      {withScenes.length ? (
+        <>
+          <h4 className="small-title">Scènes des épisodes</h4>
+          <p className="small muted">Images d’épisodes fournies à AniList par Crunchyroll (pas toujours dans l’ordre, et pas pour tous les anime).</p>
+          {withScenes.map((w) => (
+            <details key={w.id} className="gallery-group">
+              <summary>
+                {w.title} ({w.scenes.length})
+              </summary>
+              <ul className="gallery gallery-wide">{w.scenes.map((sc, i) => choice(sc.image, `Scène ${i + 1} de ${w.title}${sc.title ? ` : ${sc.title}` : ''}`, selected, onPick))}</ul>
+            </details>
+          ))}
+        </>
+      ) : null}
+      {!banners.length && !withScenes.length ? <p className="small muted">AniList n’a pas de bannière ni de scène pour les œuvres de {character.name}.</p> : null}
     </div>
   );
 }

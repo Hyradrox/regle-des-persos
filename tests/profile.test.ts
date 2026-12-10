@@ -42,12 +42,13 @@ describe('menu', () => {
 
 describe('lecture des colonnes', () => {
   it('ancienne base (colonnes absentes) : valeurs par défaut', () => {
-    expect(readProfileExtras({})).toEqual({ avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {} });
+    expect(readProfileExtras({})).toEqual({ avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null });
   });
 
   it('valeurs de la base, images hors AniList ignorées', () => {
-    const r = readProfileExtras({ avatar_x: 20, avatar_y: 35, avatar_zoom: 150, banner_url: IMG(3), banner_y: 80, menu_images: { defile: IMG(1), duels: 'https://pistage.example/x.png', inconnue: IMG(2) } });
-    expect(r).toEqual({ avatarFrame: { x: 20, y: 35, zoom: 150 }, banner: { url: IMG(3), y: 80 }, menuImages: { defile: IMG(1) } });
+    const r = readProfileExtras({ avatar_x: 20, avatar_y: 35, avatar_zoom: 150, banner_url: IMG(3), banner_y: 80, menu_images: { defile: IMG(1), duels: 'https://pistage.example/x.png', inconnue: IMG(2) }, theme_url: IMG(4) });
+    expect(r).toEqual({ avatarFrame: { x: 20, y: 35, zoom: 150 }, banner: { url: IMG(3), y: 80 }, menuImages: { defile: IMG(1) }, theme: IMG(4) });
+    expect(readProfileExtras({ theme_url: 'https://img1.ak.crunchyroll.com/i/a.jpg' }).theme).toBeNull();
     expect(readProfileExtras({ banner_url: 'javascript:alert(1)' }).banner).toBeNull();
   });
 });

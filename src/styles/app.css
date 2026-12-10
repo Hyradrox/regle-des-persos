@@ -356,6 +356,8 @@ h2 {
 }
 
 main {
+  /* Positionné (sans z-index) : passe devant le personnage du thème, en fond. */
+  position: relative;
   padding: 1rem 1rem calc(var(--tabbar-h) + 2.5rem + env(safe-area-inset-bottom));
   max-width: 1120px;
   margin: 0 auto;
@@ -2677,4 +2679,88 @@ select option {
 .hero > :not(.hero-banner) {
   position: relative;
   z-index: 1;
+}
+
+/* ---------- Thème d'après un personnage : il est en fond, à droite, fondu dans la page ---------- */
+.theme-backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  width: min(82vw, 640px);
+  pointer-events: none;
+  overflow: hidden;
+}
+.theme-backdrop img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 8%;
+  opacity: 0.32;
+  -webkit-mask-image: radial-gradient(130% 95% at 100% 0%, #000 35%, transparent 80%);
+  mask-image: radial-gradient(130% 95% at 100% 0%, #000 35%, transparent 80%);
+}
+@media (prefers-color-scheme: light) {
+  .theme-backdrop img {
+    opacity: 0.22;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .theme-backdrop {
+    display: none;
+  }
+}
+/* Galerie d'images d'un personnage (avatar, bannière). */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.gallery-wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+}
+.gallery button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: pointer;
+}
+.gallery button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  object-position: 50% 15%;
+}
+.gallery-wide img {
+  aspect-ratio: 16 / 6;
+  object-position: 50% 30%;
+}
+.gallery-group + .gallery-group {
+  margin-top: 0.8rem;
+}
+.gallery-group summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.theme-swatch {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #7c3aed 0%, #c026d3 55%, #db2777 100%);
 }

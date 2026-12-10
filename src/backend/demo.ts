@@ -5,7 +5,7 @@
  */
 import { GAME_IDS } from '../domain/games';
 import { ACTIVE_DUEL, GameError, IMAGE_PREFIX, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, TOP_SIZES, validName } from '../domain/rules';
-import { DEFAULT_FRAME, validFrame, validImageUrl, validMenuImages } from '../domain/profile';
+import { DEFAULT_FRAME, validBannerUrl, validFrame, validImageUrl, validMenuImages } from '../domain/profile';
 import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
@@ -46,7 +46,7 @@ export function memoryStore(): KeyValueStore {
 function fresh(): DemoState {
   return {
     me: null,
-    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {} })),
+    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null })),
     tops: [],
     claims: [],
     rankings: [],
@@ -165,7 +165,7 @@ export class DemoBackend implements Backend {
     // Une démo enregistrée avant la personnalisation : valeurs par défaut.
     return clone(
       [...this.state.members]
-        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, canSort: canSort(m.id) }))
+        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, theme: m.theme ?? null, canSort: canSort(m.id) }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName)),
     );
   }
@@ -176,8 +176,9 @@ export class DemoBackend implements Backend {
     if (p.displayName !== undefined && !validName(p.displayName)) throw new GameError('nom_invalide');
     if (p.avatarUrl !== undefined && p.avatarUrl !== null && !validImage(p.avatarUrl)) throw new GameError('profil_invalide');
     if (p.avatarFrame && !validFrame(p.avatarFrame)) throw new GameError('profil_invalide');
-    if (p.banner && (!validImageUrl(p.banner.url) || !Number.isInteger(p.banner.y) || p.banner.y < 0 || p.banner.y > 100)) throw new GameError('profil_invalide');
+    if (p.banner && (!validBannerUrl(p.banner.url) || !Number.isInteger(p.banner.y) || p.banner.y < 0 || p.banner.y > 100)) throw new GameError('profil_invalide');
     if (p.menuImages && !validMenuImages(p.menuImages)) throw new GameError('profil_invalide');
+    if (p.theme && !validImageUrl(p.theme)) throw new GameError('profil_invalide');
     const m = this.state.members.find((x) => x.id === u);
     if (m) {
       if (p.displayName !== undefined) m.displayName = p.displayName.trim();
@@ -185,6 +186,7 @@ export class DemoBackend implements Backend {
       if (p.avatarFrame) m.avatarFrame = { ...p.avatarFrame };
       if (p.banner !== undefined) m.banner = p.banner ? { ...p.banner } : null;
       if (p.menuImages !== undefined) m.menuImages = { ...p.menuImages };
+      if (p.theme !== undefined) m.theme = p.theme;
     }
     this.save();
   }

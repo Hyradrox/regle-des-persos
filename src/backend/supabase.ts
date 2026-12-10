@@ -173,6 +173,7 @@ export class SupabaseBackend implements Backend {
     if (p.avatarFrame) Object.assign(row, { avatar_x: p.avatarFrame.x, avatar_y: p.avatarFrame.y, avatar_zoom: p.avatarFrame.zoom });
     if (p.banner !== undefined) Object.assign(row, p.banner ? { banner_url: p.banner.url, banner_y: p.banner.y } : { banner_url: null });
     if (p.menuImages !== undefined) row.menu_images = Object.keys(p.menuImages).length ? p.menuImages : null;
+    if (p.theme !== undefined) row.theme_url = p.theme;
     const { error } = await this.client.from('profiles').update(row).eq('id', id);
     // Contrainte refusée : le pseudo (le plus courant), sinon une image ou un cadrage.
     if (error) fail({ code: error.code, message: /display_name/.test(error.message) ? 'nom_invalide' : /check/.test(error.message) ? 'profil_invalide' : error.message });

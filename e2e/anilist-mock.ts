@@ -84,6 +84,28 @@ export const CHARACTERS: Record<number, { id: number; name: string; role: string
   ],
 };
 
+/** Image orange de Luffy : le thème doit prendre cette couleur. */
+const ORANGE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4FcEDAAN+AU+hW/ICAAAAAElFTkSuQmCC', 'base64');
+export const SCENE = (n: number) => `https://img1.ak.crunchyroll.com/i/spire1-tmb/onepiece${n}_full.jpg`;
+
+/** Images liées à Luffy : One Piece (couverture, bannière, deux scènes d'épisodes). */
+const GALLERY: Record<number, unknown[]> = {
+  40: [
+    {
+      id: 21,
+      type: 'ANIME',
+      isAdult: false,
+      title: { romaji: 'ONE PIECE', english: 'ONE PIECE' },
+      coverImage: { extraLarge: IMG('media/anime/cover/large/bx21-xl.png') },
+      bannerImage: IMG('media/anime/banner/21-banner.jpg'),
+      streamingEpisodes: [
+        { title: 'Episode 1 - Je suis Luffy', thumbnail: SCENE(1) },
+        { title: 'Episode 2', thumbnail: SCENE(2) },
+      ],
+    },
+  ],
+};
+
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const json = (route: Route, body: unknown) =>
   route.fulfill({ status: 200, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'X-RateLimit-Remaining': '29' }, body: JSON.stringify(body) });
@@ -109,7 +131,10 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
   await page.route('https://fr.wikipedia.org/**', (route) =>
     json(route, { type: 'standard', extract: 'Dragon Ball Z est une série télévisée d’animation japonaise.', content_urls: { desktop: { page: 'https://fr.wikipedia.org/wiki/Dragon_Ball_Z' } } }),
   );
-  await page.route('https://s4.anilist.co/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await page.route('https://s4.anilist.co/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: route.request().url().endsWith('/character/large/40.png') ? ORANGE : PIXEL }),
+  );
+  await page.route('https://img1.ak.crunchyroll.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/jpeg', body: PIXEL }));
   await page.route('https://graphql.anilist.co/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST' } });
     stats.requests += 1;
@@ -124,6 +149,11 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
         characters: { edges: (CHARACTERS[m.id] ?? []).map((c) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) } } })) },
       }));
       return json(route, { data: { Page: { pageInfo: { hasNextPage: variables.page === 1, currentPage: Number(variables.page) }, media } } });
+    }
+    if (query.includes('Character(')) {
+      // Images liées à un personnage (avatar, bannière).
+      const id = Number(variables.id);
+      return json(route, { data: { Character: { id, image: { large: IMG(`character/large/${id}.png`) }, media: { nodes: GALLERY[id] ?? [] } } } });
     }
     if (query.includes('s0: Media(')) {
       // Personnages de toutes les saisons d'un anime (une requête groupée, page 1 seulement).

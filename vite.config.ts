@@ -6,6 +6,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 /** Domaines autorisés : AniList (données et images), Wikidata et Wikipédia (français), le projet Supabase. Rien d'autre. */
 export const ANILIST_API = 'https://graphql.anilist.co';
 export const ANILIST_IMAGES = 'https://s4.anilist.co';
+/** Scènes d'épisodes (miniatures fournies à AniList, hébergées par Crunchyroll) : bannières seulement. */
+export const SCENE_IMAGES = 'https://img1.ak.crunchyroll.com';
 /** Titres et présentations en français (src/anilist/french.ts). */
 export const FRENCH_SOURCES = 'https://query.wikidata.org https://fr.wikipedia.org';
 
@@ -28,7 +30,7 @@ function contentSecurityPolicy(supabaseUrl: string): Plugin {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
-    `img-src 'self' data: ${ANILIST_IMAGES}`,
+    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES}`,
     `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${FRENCH_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
     "font-src 'self'",
     "manifest-src 'self'",

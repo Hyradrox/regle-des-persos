@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useSession } from '../../backend/context';
 import type { MenuSection } from '../../domain/profile';
+import { useCharacterTheme } from '../useCharacterTheme';
 import { Avatar, Loading } from './basics';
 
 const icons = {
@@ -95,6 +96,8 @@ export function Layout() {
   const { self, backend } = useSession();
   const location = useLocation();
   const first = useRef(true);
+  // Thème choisi dans le profil : couleurs du personnage, et le personnage en fond.
+  useCharacterTheme(self?.theme ?? null);
 
   // Après une navigation : haut de page et focus sur le titre (clavier, lecteurs d'écran).
   useEffect(() => {
@@ -114,6 +117,11 @@ export function Layout() {
 
   return (
     <div className="app">
+      {self?.theme ? (
+        <div className="theme-backdrop" aria-hidden="true">
+          <img src={self.theme} alt="" />
+        </div>
+      ) : null}
       <a className="skip-link" href="#main" onClick={skip}>
         Aller au contenu
       </a>
