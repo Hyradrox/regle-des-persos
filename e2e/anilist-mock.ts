@@ -160,7 +160,8 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
       const data: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(variables)) {
         if (!/^s\d+$/.test(k)) continue;
-        const list = variables.page === 1 ? (CHARACTERS[Number(v)] ?? []) : [];
+        // Une page par œuvre (s0 avec p0, s1 avec p1…).
+        const list = Number(variables[`p${k.slice(1)}`] ?? 1) === 1 ? (CHARACTERS[Number(v)] ?? []) : [];
         data[k] = { characters: { pageInfo: { hasNextPage: false }, edges: list.map((c, i) => ({ role: c.role, node: { id: c.id, name: { full: c.name, native: null }, image: { large: IMG(`character/large/${c.id}.png`) }, favourites: 1000 - i } })) } };
       }
       return json(route, { data });

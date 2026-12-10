@@ -1,6 +1,6 @@
 /** Client AniList : conversion des données, cache, file d'attente, limite de débit (fetch simulé). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AniListError, clearAniListCache, getMedia, isTvSequel, RateLimitError, resetRateLimitForTests, searchMedia } from '../src/anilist/client';
+import { AniListError, clearAniListCache, getMedia, isTvSequel, onAniListWait, RateLimitError, resetRateLimitForTests, searchMedia } from '../src/anilist/client';
 import { DEFAULT_CHARACTER, DEFAULT_COVER, displayTitle, formatLabel, plainText, safeImage, toCharacter } from '../src/anilist/map';
 
 const COVER = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx813.png';
@@ -90,17 +90,23 @@ describe('requêtes', () => {
     expect(max).toBe(1);
   });
 
-  it('limite dépassée : courte attente puis nouvel essai, ou message clair', async () => {
+  it('limite dépassée : on patiente (l’écran est prévenu) puis on réessaie ; message clair au-delà de 70 s', async () => {
     vi.useFakeTimers();
-    fetchMock.mockResolvedValueOnce(reply({}, 429, { 'Retry-After': '2' })).mockResolvedValueOnce(reply(page([dbz])));
+    const waits: (number | null)[] = [];
+    const off = onAniListWait((until) => waits.push(until));
+    fetchMock.mockResolvedValueOnce(reply({}, 429, { 'Retry-After': '50' })).mockResolvedValueOnce(reply(page([dbz])));
     const p = searchMedia({ type: 'ANIME', search: 'retry' });
-    await vi.advanceTimersByTimeAsync(2100);
+    await vi.advanceTimersByTimeAsync(50_100);
     expect((await p).items).toHaveLength(1);
+    expect(waits).toHaveLength(2);
+    expect(waits[0]).toBeGreaterThan(Date.now() - 1000);
+    expect(waits[1]).toBeNull();
+    off();
 
-    fetchMock.mockResolvedValueOnce(reply({}, 429, { 'Retry-After': '50' }));
+    fetchMock.mockResolvedValueOnce(reply({}, 429, { 'Retry-After': '120' }));
     const err = await searchMedia({ type: 'ANIME', search: 'trop' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RateLimitError);
-    expect((err as RateLimitError).retryAfter).toBe(50);
+    expect((err as RateLimitError).retryAfter).toBe(120);
   });
 
   it('réseau coupé ou erreur de l’API : message clair', async () => {

@@ -17,15 +17,13 @@
  * (voir src/domain/jojo.ts) ; chaque partie a son manga.
  */
 import { groupJojoParts, isJojoTitle, jojoPartLabel, jojoPartTitle } from '../domain/jojo';
-import type { CharacterNode, Page } from '../types';
+import type { CharacterNode } from '../types';
 import { gql } from './client';
 import { DEFAULT_COVER, displayTitle, safeImage, toCharacter, type RawCharacterEdge, type RawTitle } from './map';
 
 const WEEK = 7 * 24 * 3600_000;
 const BACK_FORMATS = new Set(['TV', 'TV_SHORT']);
 const FORWARD_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA', 'MOVIE']);
-/** Saisons dont on réunit les personnages (une requête groupée). */
-const MAX_SEASONS = 12;
 /** Longueur maximale d'une chaîne parcourue (JoJo en compte déjà 10). */
 const MAX_CHAIN = 20;
 /** JoJo's Bizarre Adventure, la série de 2012 : début de la chaîne complète de JoJo sur AniList. */
@@ -56,6 +54,8 @@ export interface Franchise {
   seasons: SeasonInfo[];
   /** Manga d'origine : leurs personnages s'ajoutent à ceux des saisons. */
   sources?: SeasonInfo[];
+  /** false : parcours économe (défilé), d'autres saisons peuvent exister. */
+  complete?: boolean;
   /** Titre imposé (une partie de JoJo) ; sinon, titre de la première saison. */
   title?: string;
   /** JoJo : toutes les parties, dans l'ordre. */
@@ -122,8 +122,10 @@ export function collectNodes(root: RawNode, known: Map<number, KnownNode>): void
 /**
  * Parcours de la chaîne (fonction pure : `load` va chercher les liens d'une œuvre si besoin).
  * Renvoie la première saison et toutes les suites, dans l'ordre chronologique.
+ * `lazy` : pour la descente, seulement les liens déjà connus (aucune requête de plus) ; la
+ * réponse dit alors si d'autres saisons peuvent exister (`complete: false`).
  */
-export async function walkChain(startId: number, known: Map<number, KnownNode>, load: (id: number) => Promise<void>): Promise<Franchise> {
+export async function walkChain(startId: number, known: Map<number, KnownNode>, load: (id: number) => Promise<void>, lazy = false): Promise<Franchise> {
   const edgesOf = async (id: number) => {
     if (!known.get(id)?.edges) await load(id);
     return known.get(id)?.edges ?? [];
@@ -150,9 +152,12 @@ export async function walkChain(startId: number, known: Map<number, KnownNode>, 
   const chain = [root];
   const queue = [root];
   const seen = new Set([root]);
+  let complete = true;
   while (queue.length && chain.length < MAX_CHAIN) {
     const id = queue.shift() as number;
-    for (const e of await edgesOf(id)) {
+    const knownEdges = known.get(id)?.edges;
+    if (lazy && !knownEdges) complete = false;
+    for (const e of lazy ? (knownEdges ?? []) : await edgesOf(id)) {
       if (e.relationType !== 'SEQUEL' || e.type !== 'ANIME' || !FORWARD_FORMATS.has(e.format ?? '') || seen.has(e.id)) continue;
       seen.add(e.id);
       chain.push(e.id);
@@ -167,7 +172,7 @@ export async function walkChain(startId: number, known: Map<number, KnownNode>, 
     .map(({ info }) => ({ ...toSeason(info), sourceIds: pickSources(info, known) }));
   const sourceIds = [...new Set(seasons.flatMap((s) => s.sourceIds))];
   const sources = sourceIds.map((id) => known.get(id)?.info).filter((x): x is KnownNode['info'] => Boolean(x)).map(toSeason);
-  return { rootId: root, seasons, sources };
+  return { rootId: root, seasons, sources, ...(complete ? {} : { complete: false }) };
 }
 
 const toSeason = (info: KnownNode['info']): SeasonInfo => ({ id: info.id, title: info.title, format: info.format, year: info.year, image: info.image });
@@ -206,18 +211,12 @@ export function pickSources(season: { id: number; names: string[] }, known: Map<
   return [];
 }
 
-/** Œuvres dont on réunit les personnages : les saisons, puis le manga d'origine. */
-export function characterMediaIds(f: Pick<Franchise, 'seasons' | 'sources'>): number[] {
-  const sources = (f.sources ?? []).slice(0, 3).map((s) => s.id);
-  return [...f.seasons.slice(0, MAX_SEASONS - sources.length).map((s) => s.id), ...sources];
-}
-
 /** « 6 saisons et films », « avec le manga »… pour présenter un anime complet. */
-export function franchiseSummary(f: Pick<Franchise, 'seasons' | 'sources'>): { seasons: string | null; manga: string | null } {
+export function franchiseSummary(f: Pick<Franchise, 'seasons' | 'sources' | 'complete'>): { seasons: string | null; manga: string | null } {
   const n = f.seasons.length;
   const books = f.sources ?? [];
   return {
-    seasons: n > 1 ? `${n} saisons et films` : null,
+    seasons: n > 1 ? `${n}${f.complete === false ? '+' : ''} saisons et films` : null,
     manga: books.length ? (books.every((b) => b.format === 'NOVEL') ? 'avec le light novel' : 'avec le manga') : null,
   };
 }
@@ -245,11 +244,14 @@ function loader(known: Map<number, KnownNode>) {
   };
 }
 
-/** Saisons et films d'un anime, à partir de n'importe laquelle de ses saisons. */
-export async function getFranchise(id: number): Promise<Franchise> {
+/**
+ * Saisons et films d'un anime, à partir de n'importe laquelle de ses saisons. `lazy` (défilé) :
+ * une seule requête le plus souvent, les saisons lointaines ne sont cherchées qu'à la demande.
+ */
+export async function getFranchise(id: number, opts: { lazy?: boolean } = {}): Promise<Franchise> {
   const known = new Map<number, KnownNode>();
   const load = loader(known);
-  const f = await walkChain(id, known, load);
+  const f = await walkChain(id, known, load, opts.lazy);
   if (!f.seasons.some((s) => isJojoTitle(s.title))) return f;
   // JoJo : la chaîne complète part de la série de 2012 (depuis Steel Ball Run, la remontée
   // s'arrête aux ONA de Stone Ocean) ; on la reprend de là, puis on garde la bonne partie.
@@ -279,27 +281,55 @@ export function mergeCharacters(lists: CharacterNode[][]): CharacterNode[] {
   return [...byId.values()].sort((a, b) => (ROLE_RANK[a.role ?? ''] ?? 3) - (ROLE_RANK[b.role ?? ''] ?? 3) || (b.favourites ?? 0) - (a.favourites ?? 0) || a.name.localeCompare(b.name));
 }
 
-/** Requête groupée : la page `page` des personnages de chaque saison, en un seul appel. */
+/** Une œuvre et la page de ses personnages à charger. */
+export type CharacterTask = [mediaId: number, page: number];
+
+/** Au plus 4 œuvres par requête : AniList compte chaque œuvre comme une requête (30 par minute). */
+const TASKS_PER_REQUEST = 4;
+
+/**
+ * Requête groupée : pour chaque œuvre, sa page de personnages (`$s0` et `$p0`, `$s1` et `$p1`…).
+ * Attention : AniList compte chaque œuvre demandée dans sa limite de requêtes par minute.
+ */
 export function franchiseCharactersQuery(count: number): string {
-  const vars = Array.from({ length: count }, (_, i) => `$s${i}: Int`).join(', ');
+  const vars = Array.from({ length: count }, (_, i) => `$s${i}: Int, $p${i}: Int`).join(', ');
   const parts = Array.from(
     { length: count },
-    (_, i) => `s${i}: Media(id: $s${i}) { characters(page: $page, perPage: 25, sort: [ROLE, FAVOURITES_DESC]) { pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } favourites } } } }`,
+    (_, i) => `s${i}: Media(id: $s${i}) { characters(page: $p${i}, perPage: 25, sort: [ROLE, FAVOURITES_DESC]) { pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } favourites } } } }`,
   ).join('\n  ');
-  return `query ($page: Int, ${vars}) {\n  ${parts}\n}`;
+  return `query (${vars}) {\n  ${parts}\n}`;
 }
 
 type GroupData = Record<string, { characters: { pageInfo: { hasNextPage: boolean }; edges: RawCharacterEdge[] } } | null>;
 
-/** Personnages de tout l'anime (toutes saisons), page par page (25 par saison et par page). */
-export async function franchiseCharacters(seasonIds: number[], page = 1): Promise<Page<CharacterNode>> {
-  const ids = seasonIds.slice(0, MAX_SEASONS);
-  if (!ids.length) return { items: [], hasNext: false, page };
-  const variables: Record<string, unknown> = { page };
-  ids.forEach((id, i) => (variables[`s${i}`] = id));
-  const data = await gql<GroupData>(`persos${ids.length}`, franchiseCharactersQuery(ids.length), variables, WEEK);
-  const lists = ids.map((_, i) => (data?.[`s${i}`]?.characters.edges ?? []).map(toCharacter));
-  return { items: mergeCharacters(lists), hasNext: ids.some((_, i) => data?.[`s${i}`]?.characters.pageInfo.hasNextPage), page };
+/** Personnages de quelques œuvres (une page chacune), fusionnés ; `next` : les pages suivantes. */
+export async function fetchCharacters(tasks: CharacterTask[]): Promise<{ items: CharacterNode[]; next: CharacterTask[] }> {
+  const list = tasks.slice(0, TASKS_PER_REQUEST);
+  if (!list.length) return { items: [], next: [] };
+  const variables: Record<string, unknown> = {};
+  list.forEach(([id, page], i) => {
+    variables[`s${i}`] = id;
+    variables[`p${i}`] = page;
+  });
+  const data = await gql<GroupData>(`persos${list.length}`, franchiseCharactersQuery(list.length), variables, WEEK);
+  const lists = list.map((_, i) => (data?.[`s${i}`]?.characters.edges ?? []).map(toCharacter));
+  const next = list.filter((_, i) => data?.[`s${i}`]?.characters.pageInfo.hasNextPage).map(([id, page]): CharacterTask => [id, page + 1]);
+  return { items: mergeCharacters(lists), next };
+}
+
+/**
+ * Ordre de chargement des personnages d'un anime complet. Pour ménager la limite d'AniList, on
+ * commence par la première saison et le manga d'origine, qui réunissent presque tous les
+ * personnages (sans manga : la dernière saison, pour les nouveaux venus) ; les autres saisons
+ * viennent avec « Plus de personnages ».
+ */
+export function characterPlan(f: Pick<Franchise, 'rootId' | 'seasons' | 'sources'>): { first: number[]; rest: number[] } {
+  const ids = f.seasons.map((s) => s.id);
+  const root = ids.includes(f.rootId) ? f.rootId : (ids[0] ?? f.rootId);
+  const others = ids.filter((id) => id !== root);
+  const sources = (f.sources ?? []).slice(0, 2).map((s) => s.id);
+  const first = [root, ...(sources.length ? sources : others.slice(-1))];
+  return { first, rest: others.filter((id) => !first.includes(id)) };
 }
 
 /** « Saison 1 de L'Attaque des Titans » → « L'Attaque des Titans » (titre de l'anime complet). */

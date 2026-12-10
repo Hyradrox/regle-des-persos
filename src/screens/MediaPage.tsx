@@ -5,17 +5,18 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { getMedia } from '../anilist/client';
-import { animeOfManga, characterMediaIds, franchiseCharacters, franchiseSummary, getFranchise, mergeCharacters, type Franchise, type FranchisePart } from '../anilist/franchise';
+import { animeOfManga, franchiseSummary, getFranchise, type Franchise, type FranchisePart } from '../anilist/franchise';
 import { frenchInfos, frenchSummary, googleTranslateUrl } from '../anilist/french';
 import { formatLabel, mediaStatusLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { genreLabel } from '../domain/genres';
 import { errorMessage, firstFreeRank, LIBRARY_STATUSES, lockedCharacters, rankingAccepts, rankingLabel, RANKING_SIZE, shrinkEffect, statusLabel, TOP_SIZES } from '../domain/rules';
-import type { CharacterNode, Claim, LibraryStatus, MediaDetail, MediaRef, MediaType, RankingKey, TopSize } from '../types';
+import type { Claim, LibraryStatus, MediaDetail, MediaRef, MediaType, RankingKey, TopSize } from '../types';
 import { Avatar, ErrorBox, Loading, MemberName, PageHeader, SkeletonGrid } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
 import { CharacterCard, mediaPath } from '../ui/components/media';
 import { useData } from '../ui/useData';
+import { useFranchiseCharacters } from '../ui/useFranchiseCharacters';
 
 const ROLE: Record<string, string> = { MAIN: 'Principal', SUPPORTING: 'Secondaire', BACKGROUND: 'Figurant' };
 
@@ -172,19 +173,16 @@ function RankingControl({ media, genres }: { media: MediaRef; genres: string[] }
 // ---------------------------------------------------------------------------------------
 // Top de personnages (anime)
 // ---------------------------------------------------------------------------------------
-function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number[] }) {
+function CharacterTop({ anime, franchise }: { anime: MediaRef; franchise: Franchise }) {
   const { backend, me, memberById } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
-  const [pages, setPages] = useState<CharacterNode[][]>([]);
-  const [hasNext, setHasNext] = useState<boolean | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Personnages de l'anime complet (toutes les saisons réunies), 25 par saison et par page.
-  const first = useData(() => franchiseCharacters(seasonIds, 1), [seasonIds.join(',')], { live: false });
-  const characters = mergeCharacters([first.data?.items ?? [], ...pages]);
+  // Personnages de l'anime complet : la première saison et le manga d'abord, le reste à la demande.
+  const chars = useFranchiseCharacters(franchise);
+  const characters = chars.characters;
   const ids = characters.map((c) => c.id);
   const board = useData(
     async () => {
@@ -211,8 +209,8 @@ function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number
     }
   };
 
-  if (first.error) return <ErrorBox error={first.error} onRetry={first.reload} />;
-  if (!first.data || !board.data) return <SkeletonGrid count={8} label="Chargement des personnages…" />;
+  if (chars.error) return <ErrorBox error={chars.error} onRetry={chars.reload} />;
+  if (!chars.ready || !board.data) return <SkeletonGrid count={8} label="Chargement des personnages…" />;
   const { animeClaims, byChar, top, locked } = board.data;
   const mine = animeClaims.filter((c) => c.ownerId === me.id);
   const ranked = mine.filter((c) => c.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
@@ -222,7 +220,6 @@ function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number
   const others = new Map<string, Claim[]>();
   for (const c of animeClaims) if (c.ownerId !== me.id && c.rank !== null) others.set(c.ownerId, [...(others.get(c.ownerId) ?? []), c]);
   const shown = filter.trim() ? characters.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : characters;
-  const more = hasNext ?? first.data.hasNext;
 
   const changeSize = async (s: TopSize) => {
     if (s === size) return;
@@ -235,18 +232,6 @@ function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number
     await run(() => backend.setTopSize(anime, s), `Top ${s} pour ${anime.title}.`);
   };
 
-  const loadMore = async () => {
-    setLoadingMore(true);
-    try {
-      const next = await franchiseCharacters(seasonIds, pages.length + 2);
-      setPages((p) => [...p, next.items]);
-      setHasNext(next.hasNext);
-    } catch (e) {
-      toast(errorMessage(e));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   return (
     <>
@@ -397,10 +382,11 @@ function CharacterTop({ anime, seasonIds }: { anime: MediaRef; seasonIds: number
         ) : (
           <p className="muted">{characters.length ? 'Aucun personnage ne correspond.' : 'AniList ne liste aucun personnage pour cette œuvre.'}</p>
         )}
-        {more ? (
+        {chars.moreError ? <ErrorBox error={chars.moreError} /> : null}
+          {chars.hasMore ? (
           <p className="center">
-            <button type="button" className="btn btn-secondary" disabled={loadingMore} onClick={() => void loadMore()}>
-              {loadingMore ? 'Chargement…' : 'Plus de personnages'}
+            <button type="button" className="btn btn-secondary" disabled={chars.loadingMore} onClick={() => void chars.loadMore()}>
+              {chars.loadingMore ? 'Chargement…' : 'Plus de personnages'}
             </button>
           </p>
         ) : null}
@@ -499,7 +485,7 @@ function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }
         </details>
       ) : null}
       {/* Une partie de JoJo est enregistrée sous son titre de partie (regroupement dans les profils). */}
-      <CharacterTop anime={title ? { ...ref_, title } : ref_} seasonIds={characterMediaIds(franchise.data)} />
+      <CharacterTop anime={title ? { ...ref_, title } : ref_} franchise={franchise.data} />
     </>
   );
 }

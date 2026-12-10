@@ -48,6 +48,16 @@ Demandé par l'utilisateur. Sur AniList, tout JoJo forme une seule chaîne de su
 - Profils : les tops dont le titre contient « JoJo » (ou Steel Ball Run) sont réunis dans une seule carte, une section par partie. Un top JoJo enregistré avant ce découpage (titre d'une saison) garde son titre et passe après les parties.
 - Un personnage présent dans plusieurs parties (Joseph, Jotaro…) reste unique : la règle « un personnage n'appartient qu'à une seule personne » s'applique à tout JoJo.
 
+## Limite d'AniList (30 requêtes par minute)
+
+Constat (décembre 2026, mesuré sur l'API réelle) : AniList compte **chaque œuvre** d'une requête groupée comme une requête, et la limite vaut sans doute pour toute la connexion (toute la maison sur le même Wi-Fi). Avec les personnages de toutes les saisons d'un coup, L'Attaque des Titans coûtait 11 requêtes : le défilé bloquait au 2e ou 3e anime. Désormais :
+
+- personnages par étapes (`characterPlan`, `useFranchiseCharacters`) : la première saison et le manga d'abord (2 requêtes), les autres saisons puis les pages suivantes avec « Plus de personnages » (4 œuvres au plus par requête) ;
+- défilé économe : la chaîne des saisons ne suit que les liens déjà reçus (`getFranchise(id, { lazy: true })`, une requête le plus souvent) ; les saisons lointaines ne sont cherchées qu'à la demande ; JoJo (dix saisons) n'est chargé qu'à l'approche ;
+- quand AniList fait patienter, l'application attend (jusqu'à 70 s) et reprend seule ; un bandeau affiche le temps restant (`onAniListWait`), au lieu d'une erreur.
+
+Mesure après correction : 8 anime du défilé en 18 s, 19 requêtes, aucun refus (cache vide).
+
 ## Défilé et tournoi
 
 - **Défilé** : une requête AniList donne 50 anime ; la page suivante se charge toute seule dès qu'il reste moins de 3 anime à voir (même si une page entière est déjà faite ou passée), jusqu'à la fin de la liste d'AniList ; les « saisons suivantes » (préquelle de format série TV) ne sont pas listées, puisqu'elles font partie de l'anime complet de leur saison 1 ; une saison listée dont l'anime complet est déjà traité est passée automatiquement. Le top est enregistré 0,9 s après le dernier choix (le temps de corriger).

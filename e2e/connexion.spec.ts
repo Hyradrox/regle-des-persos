@@ -33,7 +33,7 @@ interface Calls {
   rpc: { name: string; body: Record<string, unknown> }[];
 }
 
-async function mockSupabase(page: Page): Promise<Calls> {
+async function mockSupabase(page: Page, profile: Record<string, unknown> = {}): Promise<Calls> {
   const calls: Calls = { count: {}, rpc: [] };
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -53,7 +53,7 @@ async function mockSupabase(page: Page): Promise<Calls> {
       calls.rpc.push({ name: url.pathname.slice('/rest/v1/rpc/'.length), body: req.postDataJSON() as Record<string, unknown> });
       return route.fulfill({ status: 204, headers: CORS });
     }
-    if (url.pathname === '/rest/v1/profiles') return json(200, [{ id: USER_ID, display_name: 'lea', avatar_url: null }]);
+    if (url.pathname === '/rest/v1/profiles') return json(200, [{ id: USER_ID, display_name: 'lea', avatar_url: null, ...profile }]);
     if (url.pathname.startsWith('/rest/v1/')) return json(200, []);
     return json(404, { message: 'non simulé' });
   });
@@ -106,4 +106,27 @@ test('choisir un top et un personnage appelle les fonctions de la base, puis dé
   expect(calls.count['POST /auth/v1/logout']).toBe(1);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+});
+
+test('droit de choisir l’ordre des anime : lu dans la base (can_sort), affiché dans le profil', async ({ page }) => {
+  await mockSupabase(page, { can_sort: true });
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await page.goto('./#/profil');
+  await expect(page.getByTestId('droit-tri')).toContainText('vous pouvez le choisir');
+  await page.goto('./#/explorer');
+  await expect(page.getByLabel('Classement')).toBeVisible();
+});
+
+test('sans le droit : les plus populaires d’abord, et le profil le dit', async ({ page }) => {
+  await mockSupabase(page, { can_sort: false });
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await page.goto('./#/profil');
+  await expect(page.getByTestId('droit-tri')).toContainText('les plus populaires d’abord');
+  await page.goto('./#/explorer');
+  await expect(page.locator('.media-card').first()).toBeVisible();
+  await expect(page.getByLabel('Classement')).toHaveCount(0);
 });

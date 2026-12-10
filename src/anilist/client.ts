@@ -127,11 +127,36 @@ let resetAt = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Attente imposée par AniList (30 requêtes par minute) : on patiente et on reprend tout seul,
+ * jusqu'à MAX_WAIT secondes ; l'écran affiche le temps restant (`onAniListWait`).
+ */
+const MAX_WAIT = 70;
+const waitListeners = new Set<(until: number | null) => void>();
+
+/** Prévient quand AniList fait patienter (`until` : fin de l'attente) et quand ça reprend (null). */
+export function onAniListWait(cb: (until: number | null) => void): () => void {
+  waitListeners.add(cb);
+  return () => {
+    waitListeners.delete(cb);
+  };
+}
+
+async function pause(ms: number): Promise<void> {
+  const until = Date.now() + ms;
+  for (const cb of waitListeners) cb(until);
+  try {
+    await sleep(ms);
+  } finally {
+    for (const cb of waitListeners) cb(null);
+  }
+}
+
 async function send(query: string, variables: Record<string, unknown>, retried = false): Promise<unknown> {
   if (remaining <= 1 && resetAt > Date.now()) {
     const wait = resetAt - Date.now();
-    if (wait > 10_000) throw new RateLimitError(Math.ceil(wait / 1000));
-    await sleep(wait);
+    if (wait > MAX_WAIT * 1000) throw new RateLimitError(Math.ceil(wait / 1000));
+    await pause(wait);
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
@@ -156,8 +181,8 @@ async function send(query: string, variables: Record<string, unknown>, retried =
     const retry = Math.max(1, Number(res.headers.get('Retry-After')) || 60);
     remaining = 0;
     resetAt = Date.now() + retry * 1000;
-    if (!retried && retry <= 8) {
-      await sleep(retry * 1000);
+    if (!retried && retry <= MAX_WAIT) {
+      await pause(retry * 1000);
       return send(query, variables, true);
     }
     throw new RateLimitError(retry);

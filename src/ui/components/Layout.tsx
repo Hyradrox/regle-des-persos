@@ -1,7 +1,8 @@
 /** Structure : barre du haut et onglets en bas (téléphone), barre latérale (ordinateur). */
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { onAniListWait } from '../../anilist/client';
 import { useSession } from '../../backend/context';
 import { isWideImage, type MenuSection } from '../../domain/profile';
 import { useCharacterTheme } from '../useCharacterTheme';
@@ -73,6 +74,34 @@ export function Icon({ name }: { name: IconName }) {
     <svg viewBox="0 0 24 24" aria-hidden="true">
       {icons[name]}
     </svg>
+  );
+}
+
+/** AniList fait patienter : temps restant, puis tout reprend sans rien toucher. */
+function AniListWait() {
+  const [until, setUntil] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
+  useEffect(
+    () =>
+      onAniListWait((u) => {
+        setUntil(u);
+        setNow(Date.now());
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!until) return undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [until]);
+  if (!until) return null;
+  const left = Math.max(1, Math.ceil((until - now) / 1000));
+  return (
+    <div className="update-banner wait-banner" role="status">
+      <span>
+        AniList fait patienter (30 recherches par minute au plus) : reprise toute seule dans <strong>{left} s</strong>.
+      </span>
+    </div>
   );
 }
 
@@ -178,6 +207,7 @@ export function Layout() {
         </Suspense>
       </main>
       <UpdateBanner />
+      <AniListWait />
     </div>
   );
 }

@@ -2893,3 +2893,16 @@ select option {
   -webkit-mask-image: linear-gradient(to left, #000 40%, transparent 100%);
   mask-image: linear-gradient(to left, #000 40%, transparent 100%);
 }
+
+.wait-banner {
+  top: auto;
+  bottom: calc(var(--tabbar-h) + 1.4rem + env(safe-area-inset-bottom));
+  border-color: var(--warn);
+}
+@media (min-width: 900px) {
+  .wait-banner {
+    left: auto;
+    bottom: 1.2rem;
+    max-width: 32rem;
+  }
+}

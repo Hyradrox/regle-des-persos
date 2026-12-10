@@ -79,6 +79,10 @@ export default function Profile() {
           Voir mon profil comme la famille
         </Link>
       </p>
+      <p className="small muted" data-testid="droit-tri">
+        Ordre des anime :{' '}
+        {self?.canSort ? 'vous pouvez le choisir (Explorer › Classement, Défilé › Réglages).' : 'les plus populaires d’abord (le choix de l’ordre est accordé par l’administrateur).'}
+      </p>
 
       <section className="card stack" aria-labelledby="pseudo-title">
         <h2 id="pseudo-title" className="card-title">

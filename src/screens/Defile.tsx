@@ -8,17 +8,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { defilePage, type DefileAnime, type MediaSort } from '../anilist/client';
-import { characterMediaIds, franchiseCharacters, franchiseSummary, franchiseTitle, getFranchise, mergeCharacters, type FranchisePart } from '../anilist/franchise';
+import { franchiseSummary, franchiseTitle, getFranchise, type FranchisePart } from '../anilist/franchise';
 import { formatLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { GENRES, genreLabel } from '../domain/genres';
 import { isJojoTitle } from '../domain/jojo';
 import { errorMessage, TOP_SIZES } from '../domain/rules';
-import type { CharacterNode, Member, TopSize } from '../types';
+import type { Member, TopSize } from '../types';
 import { EmptyState, ErrorBox, MemberName, PageHeader, SkeletonGrid } from '../ui/components/basics';
 import { useToast } from '../ui/components/feedback';
 import { useData } from '../ui/useData';
 import { useFrenchTitles } from '../ui/useFrench';
+import { useFranchiseCharacters } from '../ui/useFranchiseCharacters';
 
 const PREFIX = 'regle-des-persos:defile:';
 const AUTO_DELAY_MS = 900;
@@ -54,25 +55,6 @@ function partAnime(p: FranchisePart, from: DefileAnime): DefileAnime {
   return { ...from, id: p.rootId, title: p.title, image: first.image, banner: null, format: first.format, year: first.year, score: null, isSequel: false };
 }
 
-/** Personnages de l'anime complet, page après page. */
-function useFranchiseCharacters(seasonIds: number[] | null, pages: number) {
-  return useData(
-    async () => {
-      if (!seasonIds) return null;
-      const lists: CharacterNode[][] = [];
-      let hasNext = false;
-      for (let p = 1; p <= pages; p += 1) {
-        const r = await franchiseCharacters(seasonIds, p);
-        lists.push(r.items);
-        hasNext = r.hasNext;
-      }
-      return { items: mergeCharacters(lists), hasNext };
-    },
-    [seasonIds?.join(',') ?? '', pages],
-    { live: false },
-  );
-}
-
 interface StageProps {
   anime: DefileAnime;
   title: string;
@@ -90,12 +72,14 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
   const toast = useToast();
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
-  const [pages, setPages] = useState(1);
   const [filter, setFilter] = useState('');
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const franchise = useData(() => getFranchise(anime.id), [anime.id], { live: false });
+  // Parcours économe (une requête le plus souvent) ; les autres saisons seulement à la demande.
+  const [allSeasons, setAllSeasons] = useState(false);
+  const franchise = useData(() => getFranchise(anime.id, { lazy: !allSeasons }), [anime.id, allSeasons], { live: false });
+  const incomplete = franchise.data?.complete === false;
   const seasons = franchise.data?.seasons ?? [];
   const rootId = franchise.data?.rootId ?? anime.id;
   const root = seasons.find((s) => s.id === rootId);
@@ -104,10 +88,10 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
   const displayTitle = franchise.data?.title ?? franchiseTitle(rootId === anime.id || !root ? title : rootFrench({ id: root.id, type: 'ANIME', title: root.title }));
   const isPart = Boolean(franchise.data?.parts);
   // Personnages des saisons et du manga d'origine.
-  const chars = useFranchiseCharacters(franchise.data ? characterMediaIds(franchise.data) : null, pages);
+  const chars = useFranchiseCharacters(franchise.data);
   const sources = franchise.data?.sources ?? [];
-  const summary = franchiseSummary({ seasons, sources });
-  const ids = (chars.data?.items ?? []).map((c) => c.id);
+  const summary = franchiseSummary({ seasons, sources, complete: franchise.data?.complete });
+  const ids = chars.characters.map((c) => c.id);
   const claims = useData(async () => new Map((await backend.claimsForCharacters(ids)).map((c) => [c.characterId, c])), [ids.join(',')]);
 
   // Une saison dont l'anime complet est déjà traité : on passe tout de suite.
@@ -118,7 +102,7 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
   }, [duplicate]);
 
   const ref = { id: rootId, type: 'ANIME' as const, title: displayTitle, image: root?.image ?? anime.image };
-  const characters = chars.data?.items ?? [];
+  const characters = chars.characters;
   const shown = filter.trim() ? characters.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : characters;
   const free = characters.filter((c) => !claims.data?.has(c.id));
 
@@ -204,7 +188,7 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
 
       {franchise.error || chars.error ? (
         <ErrorBox error={franchise.error ?? chars.error} onRetry={franchise.error ? franchise.reload : chars.reload} />
-      ) : !chars.data || !claims.data ? (
+      ) : !chars.ready || !claims.data ? (
         <SkeletonGrid count={8} />
       ) : characters.length ? (
         <>
@@ -256,10 +240,16 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
               );
             })}
           </ul>
-          {chars.data.hasNext ? (
+          {chars.moreError ? <ErrorBox error={chars.moreError} /> : null}
+          {chars.hasMore || incomplete ? (
             <p className="center">
-              <button type="button" className="btn btn-secondary" onClick={() => setPages((p) => p + 1)}>
-                Plus de personnages
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={chars.loadingMore || (allSeasons && incomplete)}
+                onClick={() => (chars.hasMore ? void chars.loadMore() : setAllSeasons(true))}
+              >
+                {chars.loadingMore ? 'Chargement…' : allSeasons && incomplete ? 'Recherche des autres saisons…' : chars.hasMore ? 'Plus de personnages' : 'Plus de personnages (autres saisons)'}
               </button>
             </p>
           ) : null}
@@ -267,7 +257,7 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
       ) : (
         <p className="muted">AniList ne liste aucun personnage pour cet anime.</p>
       )}
-      {chars.data && !free.length && characters.length ? <p className="notice">Tous ces personnages sont déjà pris : passez à l’anime suivant (ou défiez leurs propriétaires !).</p> : null}
+      {chars.ready && !free.length && characters.length ? <p className="notice">Tous ces personnages sont déjà pris : passez à l’anime suivant (ou défiez leurs propriétaires !).</p> : null}
 
       <div className="button-row stage-actions">
         <button type="button" className="btn btn-primary" disabled={busy || !picked.length} onClick={() => void save(picked)}>
@@ -291,6 +281,8 @@ export default function Defile() {
   const [pageCount, setPageCount] = useState(1);
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:${me.id}`, []));
   const [done, setDone] = useState<number[]>([]);
+  /** Nombre d'anime faits (un anime peut ajouter deux identifiants : la saison listée et la première). */
+  const [doneCount, setDoneCount] = useState(0);
   const announce = useRef<HTMLParagraphElement>(null);
 
   const pages = useData(() => Promise.all(Array.from({ length: pageCount }, (_, i) => defilePage({ page: i + 1, sort, genre }))), [pageCount, sort, genre], { live: false });
@@ -301,16 +293,19 @@ export default function Defile() {
 
   // JoJo : toutes ses parties passent à la suite, à la place de la première œuvre JoJo de la liste
   // (quelle que soit la saison) ; les autres saisons de JoJo venues de la liste sont retirées.
+  const handled = (id: number) => skipped.includes(id) || done.includes(id) || Boolean(tops.data?.has(id));
   const jojoAnchor = anime.find((a) => isJojoTitle(a.title));
-  const jojo = useData(async () => (jojoAnchor ? { anchorId: jojoAnchor.id, franchise: await getFranchise(jojoAnchor.id) } : null), [jojoAnchor?.id ?? 0], { live: false });
+  // JoJo coûte plusieurs requêtes (dix saisons) : ses parties ne sont cherchées qu'à l'approche.
+  const anchorIndex = jojoAnchor ? anime.indexOf(jojoAnchor) : -1;
+  const jojoNear = anchorIndex >= 0 && anime.slice(0, anchorIndex).filter((a) => !a.isSequel && !handled(a.id)).length < 3;
+  const jojo = useData(async () => (jojoAnchor && jojoNear ? { anchorId: jojoAnchor.id, franchise: await getFranchise(jojoAnchor.id) } : null), [jojoAnchor && jojoNear ? jojoAnchor.id : 0], { live: false });
   // Prêt quand les parties chargées sont bien celles de cette œuvre (pas celles d'un ancien réglage).
-  const jojoReady = !jojoAnchor || Boolean(jojo.error) || jojo.data?.anchorId === jojoAnchor.id;
+  const jojoReady = !jojoAnchor || !jojoNear || Boolean(jojo.error) || jojo.data?.anchorId === jojoAnchor.id;
   const jojoParts = jojoAnchor && jojo.data?.anchorId === jojoAnchor.id ? jojo.data.franchise.parts : undefined;
   const parts = jojoAnchor && jojoParts ? jojoParts.map((p) => partAnime(p, jojoAnchor)) : [];
   const jojoIds = new Set(jojoParts?.flatMap((p) => p.seasons.map((x) => x.id)));
   const queue = anime.flatMap((a) => (a === jojoAnchor && parts.length ? parts : jojoIds.has(a.id) ? [] : [a]));
 
-  const handled = (id: number) => skipped.includes(id) || done.includes(id) || Boolean(tops.data?.has(id));
   // Les saisons 2, 3… ne sont pas listées : elles font partie de l'anime complet de leur saison 1.
   const todo = queue.filter((a) => !a.isSequel && !handled(a.id));
   const current = tops.data ? todo[0] : undefined;
@@ -417,8 +412,7 @@ export default function Defile() {
       <ErrorBox error={pages.error ?? tops.error} onRetry={pages.error ? pages.reload : tops.reload} />
     </>
   );
-  // On attend aussi les parties de JoJo, pour ne pas les montrer dans le désordre.
-  if (!pages.data || !tops.data || !jojoReady) return (
+  if (!pages.data || !tops.data) return (
     <>
       {header}
       <SkeletonGrid count={8} />
@@ -431,10 +425,10 @@ export default function Defile() {
       <p className="sr-only" tabIndex={-1} ref={announce} aria-live="polite">
         {current ? `Anime suivant : ${french(current)}` : ''}
       </p>
-      {current ? (
+      {current && !(current === jojoAnchor && !jojoReady) ? (
         <>
           <p className="defile-count">
-            {done.length ? <span className="tag tag-ok">{done.length} fait{done.length > 1 ? 's' : ''}</span> : null}
+            {doneCount ? <span className="tag tag-ok">{doneCount} fait{doneCount > 1 ? 's' : ''}</span> : null}
             <span className="muted">
               encore {todo.length}
               {hasNext ? '+' : ''} à venir
@@ -450,6 +444,7 @@ export default function Defile() {
             isHandled={handled}
             onDone={(ids) => {
               setDone((d) => [...d, ...ids]);
+              setDoneCount((n) => n + 1);
               advance();
             }}
             onSkip={(ids) => {
@@ -460,14 +455,15 @@ export default function Defile() {
             }}
           />
         </>
-      ) : hasNext ? (
-        <SkeletonGrid count={8} label="Recherche des anime suivants…" />
+      ) : current || hasNext ? (
+        // JoJo arrive (ses parties se chargent) ou la page suivante d'AniList se charge.
+        <SkeletonGrid count={8} label={current ? 'Chargement des parties de JoJo…' : 'Recherche des anime suivants…'} />
       ) : (
         <EmptyState icon="🏁" action={<Link className="btn btn-primary" to="/tournoi">Lancer le tournoi</Link>}>
           Plus aucun anime dans cette liste. {canSort ? 'Changez l’ordre ou le genre' : 'Changez le genre'} dans les réglages, ou passez au tournoi.
         </EmptyState>
       )}
-      {done.length ? (
+      {doneCount ? (
         <p className="center">
           <Link to="/tournoi">Fini de choisir ? Lancez le tournoi pour votre Top 10 de tous les temps →</Link>
         </p>

@@ -83,8 +83,19 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 
   ```sql
   update public.profiles set can_sort = true
-  where id = (select id from auth.users where email = 'adresse@du.membre');
+  where id = (select id from auth.users where email = 'adresse@du.membre')
+  returning display_name, can_sort;
   ```
+
+  Le résultat doit afficher une ligne avec `can_sort` à `true`. S'il est vide (« Success. No rows returned »), l'adresse ne correspond à aucun compte : vérifiez-la avec la liste des membres et de leur droit :
+
+  ```sql
+  select u.email, p.display_name, p.can_sort
+  from public.profiles p join auth.users u on u.id = p.id
+  order by u.email;
+  ```
+
+  Dans l'application, la page **Mon profil** indique sous le bouton d'aperçu si le membre peut choisir l'ordre.
 
   Ou dans **Table Editor** › `profiles` : cochez `can_sort` sur sa ligne. Pour retirer le droit : `false`. Le membre recharge la page pour voir le choix « Classement » (Explorer) et « Ordre » (Défilé › Réglages). Personne ne peut se l'accorder depuis le site.
 

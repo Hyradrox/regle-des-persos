@@ -1,7 +1,7 @@
 /** Anime complet : chaîne des saisons et fusion des personnages. */
 import { describe, expect, it, vi } from 'vitest';
 import { clearAniListCache, resetRateLimitForTests } from '../src/anilist/client';
-import { characterMediaIds, collectNodes, franchiseCharacters, franchiseCharactersQuery, franchiseSummary, franchiseTitle, mergeCharacters, walkChain } from '../src/anilist/franchise';
+import { characterPlan, collectNodes, fetchCharacters, franchiseCharactersQuery, franchiseSummary, franchiseTitle, mergeCharacters, walkChain } from '../src/anilist/franchise';
 import type { CharacterNode } from '../src/types';
 
 type Edge = { relationType: string; to: number };
@@ -91,25 +91,36 @@ describe('fusion des personnages', () => {
     ]);
   });
 
-  it('une requête groupée pour toutes les saisons, page par page', async () => {
+  it('requête groupée : chaque œuvre avec sa page, les pages suivantes connues', async () => {
     clearAniListCache();
     resetRateLimitForTests();
     const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
       const { variables } = JSON.parse(init.body) as { variables: Record<string, number> };
-      const edges = (base: number) => [0, 1].map((k) => ({ role: k ? 'SUPPORTING' : 'MAIN', node: { id: base + k + variables.page * 10, name: { full: `P${base + k}` }, image: { large: 'https://s4.anilist.co/x.png' }, favourites: 10 - k } }));
-      return new Response(JSON.stringify({ data: { s0: { characters: { pageInfo: { hasNextPage: variables.page < 2 }, edges: edges(100) } }, s1: { characters: { pageInfo: { hasNextPage: false }, edges: edges(100) } } } }), { status: 200 });
+      const edges = (base: number, page: number) => [0, 1].map((k) => ({ role: k ? 'SUPPORTING' : 'MAIN', node: { id: base + k + page * 10, name: { full: `P${base + k}` }, image: { large: 'https://s4.anilist.co/x.png' }, favourites: 10 - k } }));
+      return new Response(JSON.stringify({ data: { s0: { characters: { pageInfo: { hasNextPage: variables.p0 < 2 }, edges: edges(100, variables.p0) } }, s1: { characters: { pageInfo: { hasNextPage: false }, edges: edges(100, variables.p1) } } } }), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const p1 = await franchiseCharacters([11, 12], 1);
-    expect(p1.items).toHaveLength(2); // mêmes personnages dans les deux saisons : fusionnés
-    expect(p1.hasNext).toBe(true);
+    const r = await fetchCharacters([
+      [11, 1],
+      [12, 1],
+    ]);
+    expect(r.items).toHaveLength(2); // mêmes personnages dans les deux œuvres : fusionnés
+    expect(r.next).toEqual([[11, 2]]);
     const body = JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body) as { query: string; variables: Record<string, number> };
-    expect(body.variables).toEqual({ page: 1, s0: 11, s1: 12 });
-    expect(body.query).toContain('s1: Media(id: $s1)');
-    expect((await franchiseCharacters([11, 12], 2)).hasNext).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(body.variables).toEqual({ s0: 11, p0: 1, s1: 12, p1: 1 });
+    expect(body.query).toContain('s1: Media(id: $s1) { characters(page: $p1');
     vi.unstubAllGlobals();
     expect(franchiseCharactersQuery(3).match(/Media\(id:/g)).toHaveLength(3);
+  });
+
+  it('plan de chargement : la première saison et le manga d’abord, le reste à la demande', () => {
+    const season = (id: number) => ({ id, title: `S${id}`, format: 'TV', year: 2000 + id, image: '' });
+    const manga = { id: 99, title: 'M', format: 'MANGA', year: 1990, image: '' };
+    // L'Attaque des Titans : 6 saisons et le manga → 2 œuvres d'abord au lieu de 7.
+    expect(characterPlan({ rootId: 1, seasons: [1, 2, 3, 4, 5, 6].map(season), sources: [manga] })).toEqual({ first: [1, 99], rest: [2, 3, 4, 5, 6] });
+    // Sans manga : la première et la dernière saison.
+    expect(characterPlan({ rootId: 1, seasons: [1, 2, 3].map(season) })).toEqual({ first: [1, 3], rest: [2] });
+    expect(characterPlan({ rootId: 7, seasons: [season(7)] })).toEqual({ first: [7], rest: [] });
   });
 });
 
@@ -130,7 +141,7 @@ describe('manga d’origine', () => {
     expect(f.sources?.map((s) => s.id)).toEqual([30013]);
     expect(f.seasons[0].sourceIds).toEqual([30013]);
     expect(franchiseSummary(f)).toEqual({ seasons: null, manga: 'avec le manga' });
-    expect(characterMediaIds(f)).toEqual([21, 30013]);
+    expect(characterPlan(f).first).toEqual([21, 30013]);
   });
 
   it('un seul manga lié, même au titre différent : gardé ; sinon le light novel', async () => {
@@ -144,10 +155,4 @@ describe('manga d’origine', () => {
     expect(franchiseSummary(f).manga).toBe('avec le light novel');
   });
 
-  it('au plus 12 œuvres par requête : les saisons d’abord, puis le manga', () => {
-    const seasons = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, title: `S${i}`, format: 'TV', year: 2000 + i, image: '' }));
-    const ids = characterMediaIds({ seasons, sources: [{ id: 99, title: 'M', format: 'MANGA', year: 1990, image: '' }] });
-    expect(ids).toHaveLength(12);
-    expect(ids[11]).toBe(99);
-  });
 });
