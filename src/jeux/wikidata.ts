@@ -74,7 +74,16 @@ async function cachedGet<T>(url: string, params: Record<string, string>, ttl = W
     }
     if (!res.ok) throw new WikidataError();
     body = (await res.json().catch(() => null)) as (T & { error?: unknown }) | null;
-    if (!body || body.error) throw new WikidataError();
+    if (!body || body.error) {
+      // Recherche momentanément surchargée (« cirrussearch-too-busy-error ») : on patiente et on réessaie.
+      const code = String((body?.error as { code?: unknown } | undefined)?.code ?? '');
+      if (/busy|maxlag|ratelimit/.test(code) && attempt < 2) {
+        body = null;
+        await pause(3000 * (attempt + 1), 'Wikidata');
+        continue;
+      }
+      throw new WikidataError();
+    }
   }
   if (!body) throw new WikidataError();
   const entry = { t: now, v: body };
@@ -91,6 +100,7 @@ async function cachedGet<T>(url: string, params: Record<string, string>, ttl = W
 
 interface Claim {
   mainsnak?: { datavalue?: { value?: unknown } };
+  qualifiers?: Record<string, { datavalue?: { value?: unknown } }[]>;
 }
 interface Entity {
   id: string;
@@ -98,6 +108,7 @@ interface Entity {
   missing?: string;
   labels?: Record<string, { value: string }>;
   descriptions?: Record<string, { value: string }>;
+  aliases?: Record<string, { value: string }[]>;
   sitelinks?: Record<string, { title: string }>;
   claims?: Record<string, Claim[]>;
 }
@@ -332,4 +343,106 @@ export async function wikidataCharacters(q: number, page: number): Promise<{ ite
       return { id: fromWikidata(qNumber(id)), name: label(e, id).slice(0, 200), nativeName: null, image: (en && images.get(en)) || DEFAULT_CHARACTER, role: main.includes(id) ? 'MAIN' : null };
     });
   return { items, hasNext: page * PAGE_SIZE < found.total };
+}
+
+// ---------- portraits pour les jeux d'IGDB ----------
+
+/** Nom simplifié pour comparer : sans accents, parenthèses, ponctuation ni majuscules. */
+const plain = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/**
+ * Fiche Wikidata d'un jeu d'IGDB : celle dont la propriété « IGDB game ID » (P5794) porte son
+ * numéro IGDB (qualificatif P9043). Correspondance exacte, pas une simple ressemblance de titre.
+ */
+export async function wikidataForIgdb(igdbId: number, title: string): Promise<number | null> {
+  const text = plain(title).slice(0, 80);
+  if (text.length < 2) return null;
+  const { ids } = await search(`${text} haswbstatement:P5794`, 8);
+  for (const id of ids) {
+    const d = await cachedGet<{ claims?: Record<string, Claim[]> }>(WIKIDATA_API, { action: 'wbgetclaims', entity: id, property: 'P5794' });
+    if ((d.claims?.P5794 ?? []).some((c) => (c.qualifiers?.P9043 ?? []).some((v) => String(v.datavalue?.value) === String(igdbId)))) return qNumber(id);
+  }
+  return null;
+}
+
+export interface Portrait {
+  /** Tous ses noms : français, anglais, nom commun, alias. */
+  names: string[];
+  image: string;
+  /** Personnage principal (propriété « personnages » du jeu). */
+  main: boolean;
+  /** Rattaché à la série du jeu (« The Witcher »), pas au jeu lui-même : second choix. */
+  series: boolean;
+}
+
+/**
+ * Personnages d'une fiche de jeu Wikidata qui ont une image (celle de leur article Wikipédia) :
+ * ceux du jeu, puis ceux de sa série (propriété « fait partie de la série », P179).
+ */
+export async function wikidataPortraits(q: number): Promise<Portrait[]> {
+  const claims = (property: string) => cachedGet<{ claims?: Record<string, Claim[]> }>(WIKIDATA_API, { action: 'wbgetclaims', entity: `Q${q}`, property });
+  const characters = (work: string) => search(`haswbstatement:P1441=${work} haswbstatement:${CHARACTER_CLASSES}`, PAGE_SIZE);
+  const main = claimItems({ id: `Q${q}`, claims: (await claims('P674')).claims }, 'P674');
+  const found = await characters(`Q${q}`);
+  const inGame = new Set([...main, ...found.ids]);
+  const series = claimItems({ id: `Q${q}`, claims: (await claims('P179')).claims }, 'P179').slice(0, 2);
+  const inSeries = (await Promise.all(series.map(characters))).flatMap((r) => r.ids);
+  const ids = [...new Set([...inGame, ...inSeries])];
+  const ents = await entities(ids, 'labels|aliases|sitelinks');
+  const images = await articleImages(ids.map((id) => ents.get(id)?.sitelinks?.enwiki?.title).filter((t): t is string => Boolean(t)));
+  return ids.flatMap((id): Portrait[] => {
+    const e = ents.get(id);
+    const en = e?.sitelinks?.enwiki?.title;
+    const image = en ? images.get(en) : undefined;
+    if (!e || !image) return [];
+    const names = [...Object.values(e.labels ?? {}).map((l) => l.value), ...Object.values(e.aliases ?? {}).flatMap((a) => a.map((x) => x.value))];
+    return [{ names, image, main: main.includes(id), series: !inGame.has(id) }];
+  });
+}
+
+/** Titres retirés en tête d'un nom pour comparer (« Princess Zelda » ↔ « Zelda »). */
+const TITLES = new Set(
+  'the le la les princess prince king queen lord lady sir dame dr doctor professor prof captain general commander master mister mr mrs ms miss agent father mother uncle aunt emperor empress saint st princesse roi reine docteur capitaine professeur maitre'.split(' '),
+);
+function nameKeys(name: string): string[] {
+  const words = plain(name).split(' ').filter(Boolean);
+  let i = 0;
+  while (i < words.length - 1 && TITLES.has(words[i])) i += 1;
+  return [...new Set([words.join(' '), words.slice(i).join(' ')])].filter((k) => k.length >= 2);
+}
+
+/**
+ * Complète les personnages d'IGDB sans portrait avec l'image Wikipédia du même personnage
+ * (même nom ou alias, à un titre près ; d'abord dans le jeu, puis dans sa série ; rien en cas
+ * de doute entre deux images), puis les
+ * range : principaux d'abord, puis ceux qui ont une image.
+ */
+export function withPortraits(items: CharacterNode[], portraits: Portrait[]): CharacterNode[] {
+  const index = (pool: Portrait[]) => {
+    const byKey = new Map<string, Portrait[]>();
+    for (const p of pool) for (const k of new Set(p.names.flatMap(nameKeys))) byKey.set(k, [...(byKey.get(k) ?? []), p]);
+    return (name: string) => [...new Set(nameKeys(name).flatMap((k) => byKey.get(k) ?? []))];
+  };
+  // D'abord les personnages du jeu ; ceux de la série seulement si le jeu n'en a aucun de ce nom.
+  const inGame = index(portraits.filter((p) => !p.series));
+  const inSeries = index(portraits.filter((p) => p.series));
+  const done = items.map((c): CharacterNode => {
+    const fromGame = inGame(c.name);
+    const found = fromGame.length ? fromGame : inSeries(c.name);
+    const images = new Set(found.map((p) => p.image));
+    if (images.size !== 1) return c;
+    return { ...c, image: c.image === DEFAULT_CHARACTER ? found[0].image : c.image, role: found.some((p) => p.main) ? 'MAIN' : c.role };
+  });
+  const rank = (c: CharacterNode) => (c.role === 'MAIN' ? 0 : 2) + (c.image === DEFAULT_CHARACTER ? 1 : 0);
+  return done
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
+    .map((x) => x.c);
 }

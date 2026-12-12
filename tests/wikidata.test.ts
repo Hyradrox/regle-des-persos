@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CHARACTER, DEFAULT_COVER } from '../src/anilist/map';
 import { isAllowedImage } from '../src/domain/rules';
 import { fromWikidata, universeOf } from '../src/domain/universe';
-import { getWikidataGame, loadSnapshot, searchWikidataGames, snapshotPage, wikidataCharacters } from '../src/jeux/wikidata';
+import { getWikidataGame, loadSnapshot, searchWikidataGames, snapshotPage, wikidataCharacters, wikidataForIgdb, wikidataPortraits, withPortraits, type Portrait } from '../src/jeux/wikidata';
+import type { CharacterNode } from '../src/types';
 
 const IMG = (name: string) => `https://upload.wikimedia.org/wikipedia/en/a/ab/${name}.png`;
 const item = (q: number, label: string, extra: Record<string, unknown> = {}) => ({ id: `Q${q}`, labels: { fr: { value: label } }, ...extra });
@@ -13,8 +14,21 @@ const ENTITIES: Record<string, unknown> = {
   Q100: item(100, 'Zelda Breath', {
     descriptions: { fr: { value: 'jeu vidéo de 2017' } },
     sitelinks: { enwiki: { title: 'Zelda BotW' }, frwiki: { title: 'Zelda BotW (jeu)' } },
-    claims: { P31: [ref(7889)], P674: [ref(201)], P178: [ref(300)], P400: [ref(301)], P136: [ref(302)], P577: [{ mainsnak: { datavalue: { value: { time: '+2017-03-03T00:00:00Z' } } } }] },
+    claims: {
+      P31: [ref(7889)],
+      P674: [ref(201)],
+      P178: [ref(300)],
+      P400: [ref(301)],
+      P136: [ref(302)],
+      P577: [{ mainsnak: { datavalue: { value: { time: '+2017-03-03T00:00:00Z' } } } }],
+      P179: [ref(500)],
+      P5794: [{ mainsnak: { datavalue: { value: 'zelda-botw' } }, qualifiers: { P9043: [{ datavalue: { value: '7346' } }] } }],
+    },
   }),
+  // Autre jeu au titre proche : numéro IGDB différent.
+  Q999: { id: 'Q999', labels: { en: { value: 'Zelda Breath (démo)' } }, claims: { P5794: [{ mainsnak: { datavalue: { value: 'zelda-demo' } }, qualifiers: { P9043: [{ datavalue: { value: '111' } }] } }] } },
+  // Personnage rattaché à la série seulement, avec alias.
+  Q204: { id: 'Q204', labels: { fr: { value: 'Princesse Zelda' }, en: { value: 'Princess Zelda' } }, aliases: { en: [{ value: 'Zelda' }] }, sitelinks: { enwiki: { title: 'Princess Zelda' } } },
   Q101: { id: 'Q101', labels: { mul: { value: 'Fortnite' } }, sitelinks: {}, claims: { P154: [{ mainsnak: { datavalue: { value: 'Fortnite Logo.svg' } } }] } },
   Q201: item(201, 'Link', { sitelinks: { enwiki: { title: 'Link (Zelda)' }, frwiki: { title: 'Link' }, dewiki: { title: 'Link' } } }),
   Q202: item(202, 'Ganon', { sitelinks: { enwiki: { title: 'Ganon' } } }),
@@ -42,6 +56,8 @@ function fakeFetch(url: string): Response {
   if (u.hostname === 'www.wikidata.org' && p.get('list') === 'search') {
     const q = String(p.get('srsearch'));
     if (q.includes('haswbstatement:P1441=Q100')) return json({ query: { search: [{ title: 'Q203' }, { title: 'Q202' }], searchinfo: { totalhits: 2 } } });
+    if (q.includes('haswbstatement:P1441=Q500')) return json({ query: { search: [{ title: 'Q204' }, { title: 'Q201' }], searchinfo: { totalhits: 2 } } });
+    if (q.includes('haswbstatement:P5794')) return json({ query: { search: [{ title: 'Q999' }, { title: 'Q100' }], searchinfo: { totalhits: 2 } } });
     if (q.includes('haswbstatement:P31=Q7889')) return json({ query: { search: [{ title: 'Q101' }, { title: 'Q100' }], searchinfo: { totalhits: 2 } } });
     return json({ query: { search: [], searchinfo: { totalhits: 0 } } });
   }
@@ -106,6 +122,52 @@ describe('jeux vidéo par Wikidata', () => {
   it('fiche inexistante, ou qui n’est pas un jeu vidéo : null', async () => {
     expect(await getWikidataGame(999)).toBeNull();
     expect(await getWikidataGame(300)).toBeNull(); // Nintendo
+  });
+});
+
+describe('jeux d’IGDB : portraits manquants complétés par Wikipédia', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => fakeFetch(url)),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const IGDB_IMG = 'https://images.igdb.com/igdb/image/upload/t_cover_big/abc.jpg';
+  const node = (id: number, name: string, image = DEFAULT_CHARACTER): CharacterNode => ({ id, name, nativeName: null, image, role: null });
+
+  it('fiche Wikidata liée par le numéro IGDB exact (pas seulement le titre)', async () => {
+    expect(await wikidataForIgdb(7346, 'Zelda: Breath of the Wild')).toBe(100);
+    expect(await wikidataForIgdb(5, 'Zelda: Breath of the Wild')).toBeNull();
+  });
+
+  it('portraits du jeu, puis de sa série ; seulement ceux qui ont une image', async () => {
+    const portraits = await wikidataPortraits(100);
+    expect(portraits.map((p) => [p.names[0], p.main, p.series])).toEqual([
+      ['Link', true, false],
+      ['Princesse Zelda', false, true],
+    ]);
+  });
+
+  it('nom, alias ou titre près ; principaux d’abord, puis ceux qui ont une image', async () => {
+    const portraits = await wikidataPortraits(100);
+    const done = withPortraits([node(1, 'Ganon'), node(2, 'Zelda'), node(3, 'Garde', IGDB_IMG), node(4, 'Link (Hero)')], portraits);
+    expect(done.map((c) => [c.name, c.image, c.role])).toEqual([
+      ['Link (Hero)', IMG('Link__Zelda_'), 'MAIN'],
+      ['Zelda', IMG('Princess_Zelda'), null],
+      ['Garde', IGDB_IMG, null],
+      ['Ganon', DEFAULT_CHARACTER, null],
+    ]);
+    // Le portrait d'IGDB est gardé quand il existe.
+    expect(withPortraits([node(4, 'Link', IGDB_IMG)], portraits)[0]).toMatchObject({ image: IGDB_IMG, role: 'MAIN' });
+  });
+
+  it('dans le doute (deux images pour un même nom), rien n’est ajouté', () => {
+    const p = (image: string): Portrait => ({ names: ['Link'], image, main: false, series: false });
+    expect(withPortraits([node(1, 'Link')], [p(IMG('a')), p(IMG('b'))])[0].image).toBe(DEFAULT_CHARACTER);
+    // Le jeu passe avant la série : pas de doute entre les deux.
+    expect(withPortraits([node(1, 'Link')], [p(IMG('a')), { ...p(IMG('b')), series: true }])[0].image).toBe(IMG('a'));
   });
 });
 

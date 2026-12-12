@@ -6,11 +6,12 @@
  * réservés restent valables si l'on change de source.
  */
 import type { MediaCardInfo } from '../anilist/client';
+import { DEFAULT_CHARACTER } from '../anilist/map';
 import type { Backend } from '../backend/types';
 import { parseGameKey, toIgdb } from '../domain/universe';
 import type { CharacterNode } from '../types';
 import { gameCharacters, getGame, popularGames as igdbPopular, gamesWithCharacters, searchGames as igdbSearch } from './client';
-import { getWikidataGame, searchWikidataGames, snapshotPage, wikidataCharacters, type WikidataSort } from './wikidata';
+import { getWikidataGame, searchWikidataGames, snapshotPage, wikidataCharacters, wikidataForIgdb, wikidataPortraits, withPortraits, type WikidataSort } from './wikidata';
 
 export type GameSourceId = 'wikidata' | 'igdb';
 
@@ -109,5 +110,23 @@ export async function gameDetail(backend: Backend, key: string): Promise<GameDet
 export function gameCharacterPage(backend: Backend, key: string, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean }> {
   const parsed = parseGameKey(key);
   if (!parsed) return Promise.resolve({ items: [], hasNext: false });
-  return parsed.source === 'wikidata' ? wikidataCharacters(parsed.q, page) : gameCharacters(igdbCall(backend), parsed.id, page);
+  return parsed.source === 'wikidata' ? wikidataCharacters(parsed.q, page) : igdbCharacters(backend, parsed.id, page);
+}
+
+/**
+ * Personnages d'un jeu d'IGDB. IGDB n'a pas de portrait pour beaucoup d'entre eux : on reprend
+ * alors l'image Wikipédia du même personnage, d'après la fiche Wikidata liée à ce jeu IGDB.
+ */
+async function igdbCharacters(backend: Backend, igdbId: number, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean }> {
+  const call = igdbCall(backend);
+  const list = await gameCharacters(call, igdbId, page);
+  if (list.items.every((c) => c.image !== DEFAULT_CHARACTER)) return list;
+  try {
+    const game = await getGame(call, igdbId);
+    const q = game ? await wikidataForIgdb(igdbId, game.title) : null;
+    return q ? { ...list, items: withPortraits(list.items, await wikidataPortraits(q)) } : list;
+  } catch {
+    // Wikidata indisponible : les portraits d'IGDB seulement.
+    return list;
+  }
 }
