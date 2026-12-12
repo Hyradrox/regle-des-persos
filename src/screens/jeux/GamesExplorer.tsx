@@ -1,30 +1,31 @@
-/** Explorer, sujet jeux vidéo (IGDB) : les plus populaires d'abord, recherche par titre. */
+/** Explorer, sujet jeux vidéo (Wikidata ou IGDB) : les plus connus d'abord, recherche par titre. */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { MediaCardInfo } from '../../anilist/client';
 import { useSession } from '../../backend/context';
-import { popularGames, searchGames } from '../../jeux/client';
+import { GameCredit } from '../../jeux/Credit';
+import { GAME_SORTS, GAME_SOURCE, popularGames, searchGames, SOURCE_NAME } from '../../jeux/source';
 import { EmptyState, ErrorBox, PageHeader, SkeletonGrid } from '../../ui/components/basics';
 import { MediaCard, MediaGrid } from '../../ui/components/media';
 import { useData, useDebounced } from '../../ui/useData';
 
-type Tri = 'populaires' | 'notes';
+const SORTS = GAME_SORTS[GAME_SOURCE];
 
-function Popular({ tri }: { tri: Tri }) {
+function Popular({ tri }: { tri: string }) {
   const { backend } = useSession();
   const [pages, setPages] = useState(1);
   const list = useData(async () => {
     const all: MediaCardInfo[] = [];
     let hasNext = false;
     for (let p = 1; p <= pages; p += 1) {
-      const r = await popularGames((req) => backend.jeux(req), p, tri);
+      const r = await popularGames(backend, p, tri);
       all.push(...r.items);
       hasNext = r.hasNext;
     }
     return { items: all, hasNext };
   }, [pages, tri], { live: false });
   if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />;
-  if (!list.data) return <SkeletonGrid count={8} label="Chargement depuis IGDB…" />;
+  if (!list.data) return <SkeletonGrid count={8} label={`Chargement depuis ${SOURCE_NAME[GAME_SOURCE]}…`} />;
   return (
     <>
       <MediaGrid>
@@ -45,10 +46,10 @@ function Popular({ tri }: { tri: Tri }) {
 
 function Search({ q }: { q: string }) {
   const { backend } = useSession();
-  const res = useData(() => searchGames((req) => backend.jeux(req), q), [q], { live: false });
+  const res = useData(() => searchGames(backend, q), [q], { live: false });
   if (res.error) return <ErrorBox error={res.error} onRetry={res.reload} />;
   if (!res.data) return <SkeletonGrid count={8} label="Recherche…" />;
-  if (!res.data.length) return <EmptyState>Aucun jeu trouvé. Essayez le titre anglais (par exemple « The Legend of Zelda »).</EmptyState>;
+  if (!res.data.length) return <EmptyState>Aucun jeu trouvé. Essayez le titre complet ou le titre anglais (par exemple « The Legend of Zelda »).</EmptyState>;
   return (
     <MediaGrid>
       {res.data.map((g) => (
@@ -64,10 +65,11 @@ export function GamesExplorer() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(() => params.get('q') ?? '');
   const search = useDebounced(q.trim(), 450);
-  const tri: Tri = canSort && params.get('tri') === 'notes' ? 'notes' : 'populaires';
+  const asked = params.get('tri');
+  const tri = canSort && SORTS.some((t) => t.id === asked) ? String(asked) : SORTS[0].id;
   return (
     <>
-      <PageHeader title="Explorer" subtitle="Les jeux vidéo, les plus populaires d’abord. Ouvrez un jeu pour réserver ses personnages." />
+      <PageHeader title="Explorer" subtitle="Les jeux vidéo, les plus connus d’abord. Ouvrez un jeu pour réserver ses personnages." />
       <div className="filters" role="search">
         <div className="field field-grow">
           <label htmlFor="games-q">Titre</label>
@@ -94,25 +96,22 @@ export function GamesExplorer() {
               value={tri}
               onChange={(e) => {
                 const next = new URLSearchParams(params);
-                if (e.target.value === 'notes') next.set('tri', 'notes');
+                if (e.target.value !== SORTS[0].id) next.set('tri', e.target.value);
                 else next.delete('tri');
                 setParams(next, { replace: true });
               }}
             >
-              <option value="populaires">Les plus populaires</option>
-              <option value="notes">Les mieux notés</option>
+              {SORTS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
             </select>
           </div>
         ) : null}
       </div>
       {search.length >= 2 ? <Search key={search} q={search} /> : <Popular key={tri} tri={tri} />}
-      <p className="small muted credit">
-        Données et images :{' '}
-        <a href="https://www.igdb.com" target="_blank" rel="noopener noreferrer">
-          IGDB.com<span className="sr-only"> (nouvel onglet)</span>
-        </a>
-        .
-      </p>
+      <GameCredit source={GAME_SOURCE} />
     </>
   );
 }

@@ -1,0 +1,101 @@
+/**
+ * Source des jeux vidéo. Par défaut : Wikidata et Wikipédia (gratuit, sans compte ni clé). Ou
+ * IGDB (plus complet, demande l'étape Twitch du guide, puis VITE_JEUX_SOURCE=igdb à la
+ * publication). Un jeu garde sa source dans son adresse (« /jeu/Q123 » : Wikidata ; « /jeu/1942 » :
+ * IGDB) : les personnages déjà réservés restent valables si l'on change de source.
+ */
+import type { MediaCardInfo } from '../anilist/client';
+import type { Backend } from '../backend/types';
+import { parseGameKey, toIgdb } from '../domain/universe';
+import type { CharacterNode } from '../types';
+import { gameCharacters, getGame, popularGames as igdbPopular, gamesWithCharacters, searchGames as igdbSearch } from './client';
+import { getWikidataGame, searchWikidataGames, snapshotPage, wikidataCharacters, type WikidataSort } from './wikidata';
+
+export type GameSourceId = 'wikidata' | 'igdb';
+
+export const GAME_SOURCE: GameSourceId = String(import.meta.env.VITE_JEUX_SOURCE ?? '').trim() === 'igdb' ? 'igdb' : 'wikidata';
+
+/** Classements proposés (le premier est celui de tout le monde). */
+export const GAME_SORTS: Record<GameSourceId, { id: string; label: string }[]> = {
+  wikidata: [
+    { id: 'populaires', label: 'Les plus connus' },
+    { id: 'recents', label: 'Les plus récents' },
+  ],
+  igdb: [
+    { id: 'populaires', label: 'Les plus populaires' },
+    { id: 'notes', label: 'Les mieux notés' },
+  ],
+};
+
+export const SOURCE_CREDIT: Record<GameSourceId, { label: string; url: string }> = {
+  wikidata: { label: 'Wikidata et Wikipédia', url: 'https://www.wikidata.org' },
+  igdb: { label: 'IGDB.com', url: 'https://www.igdb.com' },
+};
+
+/** Nom de la source pour un message (« Wikidata ne liste aucun personnage… »). */
+export const SOURCE_NAME: Record<GameSourceId, string> = { wikidata: 'Wikidata', igdb: 'IGDB' };
+
+export interface GameDetail extends MediaCardInfo {
+  /** Clé de l'adresse : « Q123 » (Wikidata) ou « 1942 » (IGDB). */
+  key: string;
+  source: GameSourceId;
+  /** Courte description en français (Wikidata). */
+  description: string | null;
+  /** Article de Wikipédia en français : présentation en français. */
+  articleFr: string | null;
+  /** Résumé en anglais (IGDB). */
+  summaryEn: string | null;
+  platforms: string[];
+  developers: string[];
+}
+
+/** Source d'un jeu d'après sa clé (celle de l'adresse, pas forcément la source par défaut). */
+export function sourceOfKey(key: string): GameSourceId {
+  return parseGameKey(key)?.source ?? GAME_SOURCE;
+}
+
+const igdbCall = (backend: Backend) => (r: Parameters<Backend['jeux']>[0]) => backend.jeux(r);
+const igdbSort = (sort: string) => (sort === 'notes' ? 'notes' : 'populaires');
+const wdSort = (sort: string): WikidataSort => (sort === 'recents' ? 'recents' : 'populaires');
+
+/** Jeux classés, 50 par page (Explorer). */
+export function popularGames(backend: Backend, page: number, sort: string): Promise<{ items: MediaCardInfo[]; hasNext: boolean }> {
+  return GAME_SOURCE === 'igdb' ? igdbPopular(igdbCall(backend), page, igdbSort(sort)) : snapshotPage(page, wdSort(sort), false);
+}
+
+/** Jeux du défilé : seulement ceux qui ont des personnages. */
+export async function defileGames(backend: Backend, page: number, sort: string): Promise<{ items: MediaCardInfo[]; hasNext: boolean }> {
+  if (GAME_SOURCE === 'wikidata') return snapshotPage(page, wdSort(sort), true);
+  const call = igdbCall(backend);
+  const list = await igdbPopular(call, page, igdbSort(sort));
+  const withChars = await gamesWithCharacters(
+    call,
+    list.items.map((g) => toIgdb(g.id)),
+  );
+  return { items: list.items.filter((g) => withChars.has(toIgdb(g.id))), hasNext: list.hasNext };
+}
+
+export function searchGames(backend: Backend, q: string): Promise<MediaCardInfo[]> {
+  return GAME_SOURCE === 'igdb' ? igdbSearch(igdbCall(backend), q) : searchWikidataGames(q);
+}
+
+/** Fiche d'un jeu, d'après la clé de son adresse. */
+export async function gameDetail(backend: Backend, key: string): Promise<GameDetail | null> {
+  const parsed = parseGameKey(key);
+  if (!parsed) return null;
+  if (parsed.source === 'wikidata') {
+    const g = await getWikidataGame(parsed.q);
+    return g ? { ...g, key, source: 'wikidata', summaryEn: null } : null;
+  }
+  const g = await getGame(igdbCall(backend), parsed.id);
+  if (!g) return null;
+  const { id, type, title, image, format, year, genres, score, platforms, developers, summary } = g;
+  return { id, type, title, image, format, year, genres, score, platforms, developers, key, source: 'igdb', description: null, articleFr: null, summaryEn: summary };
+}
+
+/** Personnages d'un jeu, page par page. */
+export function gameCharacterPage(backend: Backend, key: string, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean }> {
+  const parsed = parseGameKey(key);
+  if (!parsed) return Promise.resolve({ items: [], hasNext: false });
+  return parsed.source === 'wikidata' ? wikidataCharacters(parsed.q, page) : gameCharacters(igdbCall(backend), parsed.id, page);
+}

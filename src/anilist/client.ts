@@ -132,23 +132,27 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * jusqu'à MAX_WAIT secondes ; l'écran affiche le temps restant (`onAniListWait`).
  */
 const MAX_WAIT = 70;
-const waitListeners = new Set<(until: number | null) => void>();
+const waitListeners = new Set<(until: number | null, source: string) => void>();
 
-/** Prévient quand AniList fait patienter (`until` : fin de l'attente) et quand ça reprend (null). */
-export function onAniListWait(cb: (until: number | null) => void): () => void {
+/**
+ * Prévient quand une source (AniList, Wikidata…) fait patienter (`until` : fin de l'attente) et
+ * quand ça reprend (null).
+ */
+export function onAniListWait(cb: (until: number | null, source: string) => void): () => void {
   waitListeners.add(cb);
   return () => {
     waitListeners.delete(cb);
   };
 }
 
-async function pause(ms: number): Promise<void> {
+/** Patiente `ms` millisecondes en affichant le temps restant. */
+export async function pause(ms: number, source = 'AniList'): Promise<void> {
   const until = Date.now() + ms;
-  for (const cb of waitListeners) cb(until);
+  for (const cb of waitListeners) cb(until, source);
   try {
     await sleep(ms);
   } finally {
-    for (const cb of waitListeners) cb(null);
+    for (const cb of waitListeners) cb(null, source);
   }
 }
 

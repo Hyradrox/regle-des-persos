@@ -313,6 +313,17 @@ describe('jeux vidéo et Pokémon', () => {
     await expect(rpc(B, 'claim_character', [JEU + 7346, 'Zelda', IGDB, JEU + 1, 'Link', IGDB, null])).rejects.toThrow('deja_pris');
   });
 
+  it('jeux Wikidata : images de Wikipédia et de Commons acceptées, pas les autres adresses de Wikimedia', async () => {
+    const WD = 1_500_000_000;
+    const COVER = 'https://upload.wikimedia.org/wikipedia/en/c/c6/The_Legend_of_Zelda_Breath_of_the_Wild.jpg';
+    const THUMB = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Minecraft_%28Full_frame%29.png/500px-Minecraft_%28Full_frame%29.png';
+    await rpc(C, 'set_top_size', [WD + 17185964, 'Zelda BotW', COVER, 3]);
+    expect(await rpc(C, 'claim_character', [WD + 17185964, 'Zelda BotW', COVER, WD + 12000001, 'Link', THUMB, null])).toBe(1);
+    for (const bad of ['https://upload.wikimedia.org/math/x.png', 'https://upload.wikimedia.org/wikipedia/../x.png', 'https://thumb.wikimedia.org.pirate.example/wikipedia/x.png']) {
+      await expect(rpc(C, 'set_top_size', [WD + 49740, 'Minecraft', bad, 3])).rejects.toThrow('donnees_invalides');
+    }
+  });
+
   it('Pokémon : une équipe de 6, puis une place pour un légendaire et une pour un fabuleux', async () => {
     await expect(rpc(A, 'set_top_size', [PK + 1, 'Rouge et Bleu', ART, 3])).rejects.toThrow('rang_invalide');
     await team(A, 1);

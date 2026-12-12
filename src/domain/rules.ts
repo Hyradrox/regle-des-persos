@@ -7,8 +7,14 @@ import { GENRE_IDS, genreLabel } from './genres';
 
 export const TOP_SIZES: readonly TopSize[] = [1, 3, 5];
 export const RANKING_SIZE = 10;
-/** Images acceptées : AniList, IGDB, PokéAPI (aussi vérifié par la base : `valid_image`). */
-export const IMAGE_PREFIXES: readonly string[] = ['https://s4.anilist.co/', 'https://images.igdb.com/igdb/image/upload/', 'https://raw.githubusercontent.com/PokeAPI/sprites/'];
+/** Images acceptées : AniList, IGDB, Wikipédia, PokéAPI (aussi vérifié par la base : `valid_image`). */
+export const IMAGE_PREFIXES: readonly string[] = [
+  'https://s4.anilist.co/',
+  'https://images.igdb.com/igdb/image/upload/',
+  'https://upload.wikimedia.org/wikipedia/',
+  'https://thumb.wikimedia.org/wikipedia/',
+  'https://raw.githubusercontent.com/PokeAPI/sprites/',
+];
 export function isAllowedImage(u: unknown): u is string {
   return typeof u === 'string' && IMAGE_PREFIXES.some((p) => u.startsWith(p)) && !u.includes('..') && u.length <= 500 && !/[\s"'<>]/.test(u);
 }

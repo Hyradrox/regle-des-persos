@@ -65,13 +65,13 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select u ~ '^https://(s4\.anilist\.co/|images\.igdb\.com/igdb/image/upload/|raw\.githubusercontent\.com/PokeAPI/sprites/)[^\s"''<>]+$'
+  select u ~ '^https://(s4\.anilist\.co/|images\.igdb\.com/igdb/image/upload/|(upload|thumb)\.wikimedia\.org/wikipedia/|raw\.githubusercontent\.com/PokeAPI/sprites/)[^\s"''<>]+$'
     and position('..' in u) = 0
     and char_length(u) <= 500
 $$;
 
 -- =====================================================================================
--- Sujets : anime et manga (AniList), jeux vidéo (IGDB), Pokémon (PokéAPI).
+-- Sujets : anime et manga (AniList), jeux vidéo (Wikidata ou IGDB), Pokémon (PokéAPI).
 -- Les identifiants sont rangés par plages, pour ne jamais se mélanger :
 --   anime et manga : identifiants AniList (moins de 1 000 000 000) ;
 --   jeux vidéo : 1 000 000 000 + identifiant IGDB (du jeu, ou du personnage) ;

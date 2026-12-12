@@ -78,14 +78,16 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** AniList fait patienter : temps restant, puis tout reprend sans rien toucher. */
+/** AniList (ou Wikidata) fait patienter : temps restant, puis tout reprend sans rien toucher. */
 function AniListWait() {
   const [until, setUntil] = useState<number | null>(null);
+  const [source, setSource] = useState('AniList');
   const [now, setNow] = useState(0);
   useEffect(
     () =>
-      onAniListWait((u) => {
+      onAniListWait((u, s) => {
         setUntil(u);
+        setSource(s);
         setNow(Date.now());
       }),
     [],
@@ -100,7 +102,7 @@ function AniListWait() {
   return (
     <div className="update-banner wait-banner" role="status">
       <span>
-        AniList fait patienter (30 recherches par minute au plus) : reprise toute seule dans <strong>{left} s</strong>.
+        {source === 'AniList' ? 'AniList fait patienter (30 recherches par minute au plus)' : `${source} fait patienter`} : reprise toute seule dans <strong>{left} s</strong>.
       </span>
     </div>
   );

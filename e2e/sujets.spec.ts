@@ -1,6 +1,7 @@
-/** Les trois sujets : anime et manga, jeux vidéo (IGDB simulé), Pokémon (données PokéAPI). */
+/** Les trois sujets : anime et manga, jeux vidéo (Wikidata simulé), Pokémon (données PokéAPI). */
 import { expect, test } from '@playwright/test';
 import { chooseUniverse, expectAccessible, open, start, switchTo } from './helpers';
+import { BOTW, DEFILE_GAMES, SNAPSHOT } from './jeux-mock';
 
 test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d’un jeu se réservent comme ceux d’un anime', async ({ page }) => {
   await start(page, 'Alex');
@@ -8,11 +9,15 @@ test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d�
   await expect(page.locator('.hero')).toContainText('Jeux vidéo');
   await expect(page.getByPlaceholder(/Chercher un jeu/)).toBeVisible();
   await open(page, '/explorer');
-  await expect(page.locator('.media-card', { hasText: 'Super Mario 64' })).toBeVisible();
+  // Les plus connus d'abord (la liste des jeux connus), puis la recherche (Wikidata).
+  await expect(page.locator('.media-card').first()).toContainText(SNAPSHOT[0][1]);
   await expectAccessible(page);
-  await page.getByRole('link', { name: /The Legend of Zelda/ }).click();
+  await page.getByLabel('Titre').fill('Zelda');
+  await page.getByRole('link', { name: /The Legend of Zelda: Breath of the Wild/ }).click();
   await expect(page.locator('main h1')).toHaveText('The Legend of Zelda: Breath of the Wild');
   await expect(page.getByText('Par Nintendo')).toBeVisible();
+  await expect(page.getByText('Breath of the Wild est un jeu d’action-aventure.')).toBeVisible();
+  await expect(page.locator('.char-card', { hasText: 'Ganon' })).toBeVisible();
   await page.locator('label[for="top-1"]').click();
   await page.getByRole('button', { name: 'Prendre (n°1) Link' }).click();
   await expect(page.getByText('Link est à vous !')).toBeVisible();
@@ -27,7 +32,7 @@ test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d�
 
   // Pour Sam, Link est pris.
   await switchTo(page, 'Sam');
-  await open(page, '/jeu/7346');
+  await open(page, `/jeu/Q${BOTW}`);
   await expect(page.locator('.char-card', { hasText: 'Link' })).toContainText('Pris par Alex');
 });
 
@@ -85,12 +90,13 @@ test('défilé : jeux vidéo (seulement ceux avec des personnages), puis Pokémo
   await open(page, '/defile');
   const stage = page.locator('.stage');
   const title = stage.getByRole('heading', { level: 2 });
-  await expect(title).toHaveText('The Legend of Zelda: Breath of the Wild');
+  // Les jeux connus avec des personnages, du plus connu au moins connu.
+  await expect(title).toHaveText(DEFILE_GAMES[0]);
   await page.locator('label[for="defile-1"]').click();
-  await stage.getByRole('button', { name: /Link/ }).click();
-  await expect(title).toHaveText('Super Mario 64'); // Tetris n'a aucun personnage : il ne passe pas
+  await stage.getByRole('button', { name: /Héros/ }).click();
+  await expect(title).toHaveText(DEFILE_GAMES[1]);
   await page.getByRole('button', { name: 'Passer ce jeu' }).click();
-  await expect(page.getByText('Plus aucun jeu dans cette liste.')).toBeVisible();
+  await expect(title).toHaveText(DEFILE_GAMES[2]);
 
   await chooseUniverse(page, 'Pokémon');
   await open(page, '/defile');

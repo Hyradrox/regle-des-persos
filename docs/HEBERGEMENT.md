@@ -63,9 +63,11 @@ Chaque compte reçoit automatiquement un profil, avec pour pseudo le début de l
 
 Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** demande l'adresse et le mot de passe : le mode démo a disparu. Sur téléphone, le navigateur propose d'**installer** l'application sur l'écran d'accueil.
 
-## Étape 7 (facultative) : activer les jeux vidéo
+## Étape 7 (facultative) : passer les jeux vidéo sur IGDB
 
-Les sujets **Anime & manga** et **Pokémon** marchent tout de suite. Les **jeux vidéo** viennent d'IGDB (la base de jeux de Twitch), gratuite pour un usage non commercial, mais qui demande une clé et refuse les appels directs d'un navigateur. Un petit relais sur Supabase (une « Edge Function », gratuite) garde la clé et fait les appels. Comptez 15 minutes.
+Les trois sujets marchent tout de suite. Les **jeux vidéo** viennent par défaut de **Wikidata et Wikipédia** : gratuits, sans compte ni clé. Limites : seulement les jeux et personnages assez connus pour y figurer, et une image seulement quand le personnage a un article sur Wikipédia (en anglais).
+
+Pour plus de jeux et de portraits, vous pouvez passer sur **IGDB** (la base de jeux de Twitch), gratuite pour un usage non commercial, mais qui demande une clé et refuse les appels directs d'un navigateur. Un petit relais sur Supabase (une « Edge Function », gratuite) garde la clé et fait les appels. Comptez 15 minutes.
 
 1. **Compte Twitch** : créez un compte sur [twitch.tv](https://www.twitch.tv) (gratuit) et activez la **double authentification** (Paramètres › Sécurité et confidentialité) : Twitch l'exige pour les développeurs.
 2. **Application Twitch** : sur [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), **Enregistrer votre application** :
@@ -77,9 +79,11 @@ Les sujets **Anime & manga** et **Pokémon** marchent tout de suite. Les **jeux 
 4. **Secrets** : **Edge Functions** › **Secrets** (ou *Project Settings › Edge Functions*), ajoutez :
    - `IGDB_CLIENT_ID` = l'ID client ;
    - `IGDB_CLIENT_SECRET` = le secret client.
-5. Relancez `supabase/schema.sql` (étape 2) si ce n'est pas déjà fait avec cette version, puis dans l'application : **Jeux vidéo** › **Explorer** : les jeux apparaissent.
+5. **Basculer le site** : sur GitHub, dépôt › **Settings** › **Secrets and variables** › **Actions** › onglet **Variables** › **New repository variable** : nom `JEUX_SOURCE`, valeur `igdb`. Puis **Actions** › dernier « Déploiement » › **Re-run all jobs** (ou attendez la prochaine publication).
 
-Tant que ce n'est pas fait, le sujet Jeux vidéo affiche « Les jeux vidéo ne sont pas encore activés ». Si un jour le secret change (Twitch › Gérer › Nouveau secret), mettez à jour `IGDB_CLIENT_SECRET`.
+Les personnages déjà réservés dans un jeu Wikidata restent à leur propriétaire : l'adresse d'un jeu garde sa source (`/jeu/Q…` pour Wikidata, `/jeu/<nombre>` pour IGDB), seuls l'Explorer, la recherche et le Défilé changent de source. Pour revenir à Wikidata : supprimez la variable `JEUX_SOURCE` et relancez le déploiement. Si un jour le secret change (Twitch › Gérer › Nouveau secret), mettez à jour `IGDB_CLIENT_SECRET`.
+
+**Liste des jeux connus (Wikidata)** : l'Explorer et le Défilé partent des 900 jeux les plus connus, gardés dans `src/jeux/wikidata-jeux.json`. Pour la mettre à jour (nouveaux jeux) : `node scripts/jeux-wikidata.mjs` (une quinzaine de minutes), puis publier. La recherche, elle, trouve tous les jeux de Wikidata, sans attendre.
 
 ---
 
@@ -130,7 +134,8 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | Supabase : **pause après 7 jours sans activité** | le site n'arrive plus à se connecter. Ouvrez le projet sur supabase.com et cliquez sur **Restore project** : rien n'est perdu. |
 | AniList : 30 à 90 requêtes par minute, **pour toute la connexion Internet de la maison** | l'application garde les réponses en cache et n'envoie qu'une requête à la fois. En cas de dépassement, un message demande d'attendre quelques secondes. |
 | AniList : usage non commercial | c'est le cas d'une application familiale |
-| IGDB (jeux vidéo) : 4 requêtes par seconde, usage non commercial | largement assez ; réponses gardées en cache un jour à une semaine |
+| Wikidata et Wikipédia (jeux vidéo) : pas de clé, des requêtes raisonnables | réponses gardées en cache une semaine ; si Wikidata fait patienter, un bandeau affiche le temps restant et tout reprend seul |
+| IGDB (jeux vidéo, en option) : 4 requêtes par seconde, usage non commercial | largement assez ; réponses gardées en cache un jour à une semaine |
 | Supabase Edge Functions : 500 000 appels par mois | largement assez (une page de jeux = un appel, puis cache) |
 | PokéAPI : aucune limite pour les images ; données gardées dans l'application | rien à faire ; pour un nouveau jeu Pokémon : `node scripts/pokeapi.mjs`, puis publier |
 
@@ -143,5 +148,6 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | « Connexion impossible » | Internet, ou projet Supabase en pause : **Restore project** |
 | « Une erreur est survenue » sur une action | relancer `supabase/schema.sql` (étape 2), puis recharger la page |
 | « Trop de recherches d’un coup » | attendre le délai indiqué (limite d'AniList) |
-| « Les jeux vidéo ne sont pas encore activés » | étape 7 : fonction `jeux` déployée sous ce nom exact, secrets `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` renseignés |
+| « Les jeux vidéo ne sont pas encore activés » | seulement avec IGDB (variable `JEUX_SOURCE=igdb`, ou un ancien lien `/jeu/<nombre>`) : étape 7, fonction `jeux` déployée sous ce nom exact, secrets `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` renseignés |
+| « Wikidata ne répond pas » | rare et passager : réessayez un peu plus tard |
 | « IGDB ne répond pas » | secret Twitch périmé ou erroné : *Edge Functions › jeux › Logs*, puis un nouveau secret (étape 7, point 2) |

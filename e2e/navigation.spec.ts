@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectAccessible, expectNoHorizontalScroll, open, start } from './helpers';
+import { chooseUniverse, expectAccessible, expectNoHorizontalScroll, open, start } from './helpers';
 
 const PAGES: [string, string][] = [
   ['/', 'Bonjour Alex'],
@@ -20,6 +20,7 @@ const PAGES: [string, string][] = [
   ['/profil', 'Mon profil'],
   ['/page/inexistante', 'Page introuvable'],
   ['/jeu/7346', 'The Legend of Zelda: Breath of the Wild'],
+  ['/jeu/Q17185964', 'The Legend of Zelda: Breath of the Wild'],
   ['/pokemon/1', 'Pokémon Rouge et Bleu'],
 ];
 
@@ -62,6 +63,25 @@ test('aucune requête hors d’AniList, Wikidata et Wikipédia', async ({ page }
   const allowed = ['127.0.0.1:4183', 'graphql.anilist.co', 's4.anilist.co', 'query.wikidata.org', 'fr.wikipedia.org'];
   expect([...hosts].filter((h) => !allowed.includes(h))).toEqual([]);
   expect(hosts.has('graphql.anilist.co')).toBe(true);
+});
+
+test('jeux vidéo : aucune requête hors de Wikidata, Wikipédia et Wikimedia', async ({ page }) => {
+  await start(page);
+  await chooseUniverse(page, 'Jeux vidéo');
+  const hosts = new Set<string>();
+  page.on('request', (r) => hosts.add(new URL(r.url()).host));
+  for (const [p, ready] of [
+    ['/explorer', '.media-card'],
+    ['/jeu/Q17185964', '.char-card'],
+    ['/defile', '.stage'],
+  ]) {
+    await open(page, p);
+    await expect(page.locator(ready).first()).toBeVisible();
+  }
+  // s4.anilist.co : image par défaut d'un personnage ou d'un jeu sans image (la même pour tous les sujets).
+  const allowed = ['127.0.0.1:4183', 'www.wikidata.org', 'en.wikipedia.org', 'fr.wikipedia.org', 'commons.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org', 's4.anilist.co'];
+  expect([...hosts].filter((h) => !allowed.includes(h))).toEqual([]);
+  expect(hosts.has('www.wikidata.org')).toBe(true);
 });
 
 test('la navigation principale signale la page active', async ({ page, isMobile }) => {

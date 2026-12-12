@@ -1,30 +1,30 @@
-/** Personnages d'un jeu vidéo (IGDB), 50 par page : la première page, puis à la demande. */
+/** Personnages d'un jeu vidéo (Wikidata ou IGDB selon sa clé), 50 par page : la première, puis à la demande. */
 import { useState } from 'react';
 import { useSession } from '../backend/context';
-import { gameCharacters } from '../jeux/client';
+import { gameCharacterPage } from '../jeux/source';
 import type { CharacterNode } from '../types';
 import type { CharacterSource } from './components/workControls';
 import { useData } from './useData';
 
-export function useGameCharacters(igdbId: number | null): CharacterSource {
+export function useGameCharacters(key: string | null): CharacterSource {
   const { backend } = useSession();
-  const call = (r: Parameters<typeof backend.jeux>[0]) => backend.jeux(r);
-  const first = useData(() => (igdbId ? gameCharacters(call, igdbId, 1) : Promise.resolve(null)), [igdbId], { live: false });
-  const [more, setMore] = useState<{ key: number; pages: CharacterNode[][]; hasNext: boolean } | null>(null);
+  const first = useData(() => (key ? gameCharacterPage(backend, key, 1) : Promise.resolve(null)), [key], { live: false });
+  const [more, setMore] = useState<{ key: string; pages: CharacterNode[][]; hasNext: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<unknown>(null);
-  const extra = more && more.key === igdbId ? more : null;
-  const characters = [...(first.data?.items ?? []), ...(extra?.pages.flat() ?? [])];
+  const extra = more && more.key === key ? more : null;
+  // Une même personne peut revenir d'une page à l'autre : chacun une seule fois.
+  const characters = [...new Map([...(first.data?.items ?? []), ...(extra?.pages.flat() ?? [])].map((c) => [c.id, c])).values()];
   const hasMore = extra ? extra.hasNext : Boolean(first.data?.hasNext);
 
   const loadMore = async () => {
-    if (!igdbId || loadingMore) return;
+    if (!key || loadingMore) return;
     setLoadingMore(true);
     setMoreError(null);
     try {
       const pages = extra?.pages ?? [];
-      const r = await gameCharacters(call, igdbId, pages.length + 2);
-      setMore({ key: igdbId, pages: [...pages, r.items], hasNext: r.hasNext });
+      const r = await gameCharacterPage(backend, key, pages.length + 2);
+      setMore({ key, pages: [...pages, r.items], hasNext: r.hasNext });
     } catch (e) {
       setMoreError(e);
     } finally {

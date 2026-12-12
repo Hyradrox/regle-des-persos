@@ -5,7 +5,7 @@ import { searchMedia, type MediaCardInfo } from '../../anilist/client';
 import { formatLabel } from '../../anilist/map';
 import { useSession } from '../../backend/context';
 import { workPath } from '../../domain/universe';
-import { searchGames } from '../../jeux/client';
+import { searchGames } from '../../jeux/source';
 import { loadPokemon, pokemonGameRef } from '../../pokemon';
 import type { MediaRef, MediaType } from '../../types';
 import { useData, useDebounced } from '../useData';
@@ -83,11 +83,11 @@ export function MediaPicker({ types, onPick, exclude, label, genre }: { types: M
   const [type, setType] = useState<MediaType>(types[0]);
   const [q, setQ] = useState('');
   const search = useDebounced(q.trim(), 450);
-  // AniList (anime, manga), IGDB (jeux) ou la liste des jeux Pokémon.
+  // AniList (anime, manga), Wikidata ou IGDB (jeux) ou la liste des jeux Pokémon.
   const res = useData(
     async () => {
       if (search.length < 2) return null;
-      if (type === 'JEU') return { items: await searchGames((r) => backend.jeux(r), search) };
+      if (type === 'JEU') return { items: await searchGames(backend, search) };
       if (type === 'POKEJEU') {
         const data = await loadPokemon();
         const needle = search.toLowerCase();

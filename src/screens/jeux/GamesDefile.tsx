@@ -1,23 +1,25 @@
 /**
- * Défilé, sujet jeux vidéo : les jeux les plus populaires d'IGDB passent un par un (seulement ceux
- * qui ont des personnages), on touche ses préférés dans l'ordre, le top est enregistré tout seul.
+ * Défilé, sujet jeux vidéo : les jeux les plus connus passent un par un (seulement ceux qui ont des
+ * personnages), on touche ses préférés dans l'ordre, le top est enregistré tout seul.
  */
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { MediaCardInfo } from '../../anilist/client';
 import { useSession } from '../../backend/context';
-import { toIgdb, workPath } from '../../domain/universe';
-import { gameRef, gamesWithCharacters, popularGames } from '../../jeux/client';
+import { gameKey, workPath } from '../../domain/universe';
+import { gameRef } from '../../jeux/client';
+import { GameCredit } from '../../jeux/Credit';
+import { defileGames, GAME_SORTS, GAME_SOURCE, SOURCE_NAME } from '../../jeux/source';
 import type { Member, TopSize } from '../../types';
 import { EmptyState, ErrorBox, PageHeader, SkeletonGrid } from '../../ui/components/basics';
 import { useData } from '../../ui/useData';
 import { useGameCharacters } from '../../ui/useGameCharacters';
 import { PickStage, readJson, SizePicker, writeJson } from '../defile/common';
 
-type Tri = 'populaires' | 'notes';
+const SORTS = GAME_SORTS[GAME_SOURCE];
 
 function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: MediaCardInfo; size: TopSize; memberById: Map<string, Member>; meId: string; onDone: () => void; onSkip: () => void }) {
-  const chars = useGameCharacters(toIgdb(game.id));
+  const chars = useGameCharacters(gameKey(game.id));
   return (
     <PickStage
       work={gameRef(game)}
@@ -30,7 +32,7 @@ function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: Med
       memberById={memberById}
       meId={meId}
       thisWork="ce jeu"
-      source="IGDB"
+      source={SOURCE_NAME[GAME_SOURCE]}
       onDone={onDone}
       onSkip={onSkip}
     />
@@ -40,31 +42,16 @@ function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: Med
 export function GamesDefile() {
   const { backend, me, memberById, self } = useSession();
   const canSort = Boolean(self?.canSort);
-  const [chosen, setChosen] = useState<Tri>(() => readJson<Tri>('tri-jeux', 'populaires'));
-  const tri: Tri = canSort && chosen === 'notes' ? 'notes' : 'populaires';
+  const [chosen, setChosen] = useState<string>(() => readJson<string>('tri-jeux', SORTS[0].id));
+  const tri = canSort && SORTS.some((t) => t.id === chosen) ? chosen : SORTS[0].id;
   const [size, setSize] = useState<TopSize>(() => readJson<TopSize>('taille', 3));
   const [pageCount, setPageCount] = useState(1);
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:jeux:${me.id}`, []));
   const [done, setDone] = useState<number[]>([]);
   const announce = useRef<HTMLParagraphElement>(null);
-  const call = (r: Parameters<typeof backend.jeux>[0]) => backend.jeux(r);
 
-  // Pages de 50 jeux, sans ceux qui n'ont aucun personnage dans IGDB (une requête par page).
-  const pages = useData(
-    () =>
-      Promise.all(
-        Array.from({ length: pageCount }, async (_, i) => {
-          const page = await popularGames(call, i + 1, tri);
-          const withChars = await gamesWithCharacters(
-            call,
-            page.items.map((g) => toIgdb(g.id)),
-          );
-          return { items: page.items.filter((g) => withChars.has(toIgdb(g.id))), hasNext: page.hasNext };
-        }),
-      ),
-    [pageCount, tri],
-    { live: false },
-  );
+  // Pages de 50 jeux, sans ceux qui n'ont pas de personnages connus.
+  const pages = useData(() => Promise.all(Array.from({ length: pageCount }, (_, i) => defileGames(backend, i + 1, tri))), [pageCount, tri], { live: false });
   const tops = useData(async () => new Set((await backend.topsOf(me.id)).map((t) => t.animeId)), [backend, me.id]);
   const games = (pages.data ?? []).flatMap((p) => p.items);
   const hasNext = pages.data?.[pages.data.length - 1]?.hasNext ?? false;
@@ -99,17 +86,20 @@ export function GamesDefile() {
                   id="defile-sort"
                   value={tri}
                   onChange={(e) => {
-                    setChosen(e.target.value as Tri);
+                    setChosen(e.target.value);
                     writeJson('tri-jeux', e.target.value);
                     setPageCount(1);
                   }}
                 >
-                  <option value="populaires">Les plus populaires</option>
-                  <option value="notes">Les mieux notés</option>
+                  {SORTS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             ) : (
-              <p className="small muted">Les jeux passent du plus populaire au moins populaire.</p>
+              <p className="small muted">Les jeux passent du plus connu au moins connu.</p>
             )}
             {skipped.length ? (
               <button
@@ -141,7 +131,7 @@ export function GamesDefile() {
     return (
       <>
         {header}
-        <SkeletonGrid count={8} label="Chargement depuis IGDB…" />
+        <SkeletonGrid count={8} label={`Chargement depuis ${SOURCE_NAME[GAME_SOURCE]}…`} />
       </>
     );
   }
@@ -190,7 +180,7 @@ export function GamesDefile() {
           <Link to="/tournoi">Fini de choisir ? Lancez le tournoi pour votre Top 10 de tous les temps →</Link>
         </p>
       ) : null}
-      <p className="small muted credit">Données et images : IGDB.com.</p>
+      <GameCredit source={GAME_SOURCE} />
     </>
   );
 }

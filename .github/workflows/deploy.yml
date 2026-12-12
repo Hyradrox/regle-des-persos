@@ -43,11 +43,13 @@ jobs:
           retention-days: 7
       # Adresse et clé PUBLIQUE du projet Supabase : variables du dépôt (Settings > Secrets and variables >
       # Actions > Variables). Absentes : le site est construit en mode démo.
+      # JEUX_SOURCE : « igdb » pour passer les jeux vidéo sur IGDB (étape 7 de docs/HEBERGEMENT.md) ; sinon Wikidata.
       - name: Construction du site publié
         run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_JEUX_SOURCE: ${{ vars.JEUX_SOURCE }}
       - name: Publier l'artefact Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5

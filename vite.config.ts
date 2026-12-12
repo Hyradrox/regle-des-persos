@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-/** Domaines autorisés : AniList (données et images), Wikidata et Wikipédia (français), le projet Supabase. Rien d'autre. */
+/** Domaines autorisés : AniList, Wikidata et Wikipédia, IGDB, PokéAPI, le projet Supabase. Rien d'autre. */
 export const ANILIST_API = 'https://graphql.anilist.co';
 export const ANILIST_IMAGES = 'https://s4.anilist.co';
 /** Scènes d'épisodes (miniatures fournies à AniList, hébergées par Crunchyroll) : bannières seulement. */
@@ -12,6 +12,9 @@ export const SCENE_IMAGES = 'https://img1.ak.crunchyroll.com';
 export const FRENCH_SOURCES = 'https://query.wikidata.org https://fr.wikipedia.org';
 /** Jeux vidéo : images d'IGDB (les données passent par la fonction Supabase « jeux »). */
 export const IGDB_IMAGES = 'https://images.igdb.com';
+/** Jeux vidéo sans compte : Wikidata (jeux, personnages), Wikipédia en anglais et Wikimedia Commons (images). */
+export const GAME_SOURCES = 'https://www.wikidata.org https://en.wikipedia.org https://commons.wikimedia.org';
+export const WIKIPEDIA_IMAGES = 'https://upload.wikimedia.org https://thumb.wikimedia.org';
 /** Pokémon : sprites et illustrations de PokéAPI (seulement ce dépôt). */
 export const POKEMON_IMAGES = 'https://raw.githubusercontent.com/PokeAPI/sprites/';
 
@@ -36,9 +39,9 @@ function contentSecurityPolicy(supabaseUrl: string, jeuxApi: string): Plugin {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
-    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES} ${IGDB_IMAGES} ${POKEMON_IMAGES}`,
-    // Images AniList, IGDB et PokéAPI aussi lues par le thème (couleurs du personnage).
-    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${IGDB_IMAGES} ${POKEMON_IMAGES} ${FRENCH_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}${jeuxOrigin ? ` ${jeuxOrigin}` : ''}`,
+    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES} ${IGDB_IMAGES} ${WIKIPEDIA_IMAGES} ${POKEMON_IMAGES}`,
+    // Images AniList, IGDB, Wikipédia et PokéAPI aussi lues par le thème (couleurs du personnage).
+    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${IGDB_IMAGES} ${WIKIPEDIA_IMAGES} ${POKEMON_IMAGES} ${FRENCH_SOURCES} ${GAME_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}${jeuxOrigin ? ` ${jeuxOrigin}` : ''}`,
     "font-src 'self'",
     "manifest-src 'self'",
     "worker-src 'self'",
