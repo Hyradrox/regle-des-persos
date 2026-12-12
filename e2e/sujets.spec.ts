@@ -37,6 +37,30 @@ test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d�
   await expect(page.locator('.char-card', { hasText: 'Link' })).toContainText('Pris par Alex');
 });
 
+test('jeux vidéo : d’un jeu à l’autre, jamais les personnages du précédent (ni leurs images)', async ({ page }) => {
+  await start(page, 'Alex');
+  await chooseUniverse(page, 'Jeux vidéo');
+  await open(page, `/jeu/Q${BOTW}`);
+  await expect(page.locator('.char-card', { hasText: 'Link' })).toBeVisible();
+  // Le jeu suivant répond lentement : ses personnages se font attendre.
+  const other = SNAPSHOT.find((g) => g[0] !== BOTW);
+  if (!other) throw new Error('liste des jeux vide');
+  const [otherId, otherTitle] = other;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('https://www.wikidata.org/w/api.php**', async (route) => {
+    if (String(new URL(route.request().url()).searchParams.get('srsearch')).includes(`P1441=Q${otherId} `)) await gate;
+    await route.fallback();
+  });
+  await page.goto(`./#/jeu/Q${otherId}`); // même page, autre jeu (sans rechargement)
+  await expect(page.locator('main h1')).toHaveText(otherTitle);
+  await expect(page.getByRole('status', { name: 'Chargement des personnages…' })).toBeVisible();
+  await expect(page.locator('.char-card')).toHaveCount(0);
+  release();
+  await expect(page.locator('.char-card', { hasText: 'Héros' })).toBeVisible();
+  await expect(page.locator('.char-card', { hasText: 'Link' })).toHaveCount(0);
+});
+
 test('Pokémon : une équipe de 6, un légendaire, un fabuleux ; un Pokémon a un seul dresseur par jeu', async ({ page }) => {
   await start(page, 'Robin');
   await chooseUniverse(page, 'Pokémon');

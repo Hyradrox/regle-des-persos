@@ -10,11 +10,11 @@
  * les personnages du jeu ; le choix (ou l'absence de wiki) est gardé une semaine.
  */
 import { isAllowedImage } from '../domain/rules';
-import { cachedGet, WEEK } from './http';
+import { cachedGet, WEEK, WikidataError } from './http';
 
 /** Wikis qui parlent de tous les jeux, ou d'autre chose qu'un univers : écartés. */
 const GENERIC = new Set(
-  'gamicus video-game-databank video-games videogames nintendo nintendo-switch playstation xbox steam gaming youtube zelda-archive pcgamingwiki vgmusic soundtrack awards listofdeaths nintendo3ds wii psvita community'.split(' '),
+  'gamicus video-game-databank video-games videogames nintendo nintendo-switch playstation xbox steam gaming youtube zelda-archive pcgamingwiki vgmusic soundtrack awards listofdeaths nintendo3ds wii psvita community tropedia manga anime animanga villains heroes vsbattles powerlisting deathbattle characterprofile fictionalcharacters'.split(' '),
 );
 /** Sous-domaine d'un wiki anglais (les autres langues ont un point : « fr.witcher »). */
 const WIKI = /^[a-z0-9][a-z0-9-]{1,60}$/;
@@ -46,7 +46,9 @@ export function wikiGuesses(title: string): string[] {
     .trim();
   const noNumber = base.replace(/\s+(\d+|[ivx]+)$/i, '');
   const first = base.split(/\s+/)[0] ?? '';
-  return [...new Set([compact(base), compact(noNumber), compact(first)])].filter((w) => w.length >= 3 && WIKI.test(w) && !GENERIC.has(w));
+  // Avec des tirets aussi : beaucoup de wikis d'anime s'écrivent ainsi (kimetsu-no-yaiba, spy-x-family).
+  const hyphen = (t: string) => t.split(/\s+/).map(compact).filter(Boolean).join('-');
+  return [...new Set([compact(base), hyphen(base), compact(noNumber), compact(first)])].filter((w) => w.length >= 3 && WIKI.test(w) && !GENERIC.has(w));
 }
 
 /** Liste de candidats sans doublon : ceux de Wikidata d'abord, puis les devinés. */
@@ -160,6 +162,15 @@ export function clearFandomChoices(): void {
   choices.clear();
 }
 
+/** Wikis qui n'existent pas (ou injoignables) : pas de nouvel essai pendant un jour. */
+function isDead(wiki: string): boolean {
+  return readChoice(`mort:${wiki}`) === wiki;
+}
+
+function markDead(wiki: string): void {
+  saveChoice(`mort:${wiki}`, wiki, DAY);
+}
+
 /**
  * Images des personnages (`names`) d'un jeu dans son wiki de fans. Le wiki est le premier
  * candidat qui connaît ces personnages : au moins un pour un wiki indiqué par Wikidata ; au moins
@@ -170,12 +181,13 @@ export async function fandomImages(gameKey: string, list: WikiCandidate[], names
   if (known === null) return new Map();
   if (known) return wikiImages(known, names).catch(() => new Map<string, string>());
   let failed = false;
-  for (const c of list.slice(0, 4)) {
+  for (const c of list.filter((x) => !isDead(x.wiki)).slice(0, 4)) {
     let images: Map<string, string>;
     try {
       images = await wikiImages(c.wiki, names);
-    } catch {
-      // Wiki inexistant (ou réseau) : candidat suivant.
+    } catch (e) {
+      // Wiki inexistant : plus d'essai pendant un jour. Lenteur ou coupure : candidat suivant.
+      if (e instanceof WikidataError && e.missing) markDead(c.wiki);
       failed = true;
       continue;
     }
@@ -189,4 +201,113 @@ export async function fandomImages(gameKey: string, list: WikiCandidate[], names
   // ou réseau coupé : on réessaiera demain).
   saveChoice(gameKey, null, failed ? DAY : WEEK);
   return new Map();
+}
+
+// ---------- toutes les images d'un personnage (avatar, fond, bannière) ----------
+
+/**
+ * Noms à essayer pour un personnage d'anime : tel quel, sans voyelles longues (« Satoru Gojou » →
+ * « Satoru Gojo », « Yuuji » → « Yuji »), dans l'ordre japonais (« Natsuki Subaru »), puis ses
+ * autres noms.
+ */
+export function nameVariants(name: string, others: string[] = []): string[] {
+  const short = (n: string) => n.replace(/ou/g, 'o').replace(/uu/g, 'u');
+  const swap = (n: string) => {
+    const w = n.trim().split(/\s+/);
+    return w.length === 2 ? `${w[1]} ${w[0]}` : n;
+  };
+  const base = [name, short(name)];
+  return [...new Set([...base, ...base.map(swap), ...others.slice(0, 3)].map((n) => n.trim()).filter((n) => n.length >= 2 && n.length <= 200 && !/[#<>[\]{}|]/.test(n)))].slice(0, 10);
+}
+
+
+/** Page d'un personnage dans un wiki : le premier de ses noms qui y a une page (pas une homonymie ni une liste). */
+async function resolvePage(wiki: string, names: string[]): Promise<string | null> {
+  if (isDead(wiki)) return null;
+  let d: PagesAnswer;
+  try {
+    d = await cachedGet<PagesAnswer>(`https://${wiki}.fandom.com/api.php`, { action: 'query', prop: 'pageprops', ppprop: 'disambiguation', redirects: '1', titles: names.join('|') });
+  } catch (e) {
+    if (e instanceof WikidataError && e.missing) markDead(wiki);
+    return null;
+  }
+  const normalized = new Map((d.query?.normalized ?? []).map((n) => [n.from, n.to]));
+  const redirects = new Map((d.query?.redirects ?? []).map((n) => [n.from, n.to]));
+  const ok = new Set(
+    Object.values(d.query?.pages ?? {})
+      .filter((p) => !('missing' in p) && !p.pageprops && !/^(list|lists|category|liste)\b/i.test(p.title) && !/\b(characters|personnages)$/i.test(p.title))
+      .map((p) => p.title),
+  );
+  for (const n of names) {
+    const t = normalized.get(n) ?? n;
+    const page = redirects.get(t) ?? t;
+    if (ok.has(page)) return page;
+  }
+  return null;
+}
+
+export interface FandomImage {
+  /** Image de 600 px de large (ou l'originale, plus petite). */
+  url: string;
+  /** Pour une bannière : jusqu'à 1 200 px de large. */
+  large: string;
+  /** Image large (scène, paysage) : plutôt pour une bannière. */
+  wide: boolean;
+}
+
+interface ImagesAnswer {
+  query?: { pages?: Record<string, { title: string; imageinfo?: { url?: string; thumburl?: string; width?: number; height?: number; mime?: string }[] }> };
+}
+
+/** Fichiers à écarter : icônes, logos, drapeaux, signatures… */
+const NOT_A_PICTURE = /icon|logo|flag|symbol|signature|emblem|sprite|button|kanji|\.svg|\.gif/i;
+
+/** Toutes les images de la page d'un personnage et de sa galerie (« /Gallery »), assez grandes. */
+export async function pageImages(wiki: string, page: string): Promise<FandomImage[]> {
+  const d = await cachedGet<ImagesAnswer>(`https://${wiki}.fandom.com/api.php`, {
+    action: 'query',
+    generator: 'images',
+    titles: [page, `${page}/Gallery`, `${page}/Image Gallery`].join('|'),
+    gimlimit: '100',
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime',
+    iiurlwidth: '600',
+  });
+  const out: FandomImage[] = [];
+  const files = Object.values(d.query?.pages ?? {}).sort((a, b) => a.title.localeCompare(b.title));
+  for (const f of files) {
+    const info = f.imageinfo?.[0];
+    if (!info || NOT_A_PICTURE.test(f.title) || !/^image\/(png|jpeg|webp)$/.test(info.mime ?? '')) continue;
+    const w = info.width ?? 0;
+    const h = info.height ?? 0;
+    if (w < 250 || h < 250) continue;
+    const url = w > 600 ? info.thumburl : info.url;
+    const large = w > 1200 ? info.thumburl?.replace('/scale-to-width-down/600', '/scale-to-width-down/1200') : info.url;
+    if (!isAllowedImage(url) || !isAllowedImage(large)) continue;
+    out.push({ url, large, wide: w >= 1.4 * h });
+  }
+  return out.slice(0, 60);
+}
+
+export interface FandomGallery {
+  wiki: string;
+  page: string;
+  images: FandomImage[];
+}
+
+/**
+ * Images d'un personnage dans le wiki de son œuvre (`workKey` : même clé que pour les portraits,
+ * pour garder le même wiki). Le wiki est le premier candidat qui a une page à l'un de ses noms.
+ */
+export async function fandomGallery(workKey: string, list: WikiCandidate[], names: string[]): Promise<FandomGallery | null> {
+  const known = readChoice(workKey);
+  const tries = known ? [known] : list.map((c) => c.wiki).slice(0, 5);
+  for (const wiki of tries) {
+    const page = await resolvePage(wiki, names);
+    if (!page) continue;
+    if (!known) saveChoice(workKey, wiki);
+    const images = await pageImages(wiki, page).catch(() => []);
+    return images.length ? { wiki, page, images } : null;
+  }
+  return null;
 }

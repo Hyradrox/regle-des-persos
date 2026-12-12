@@ -106,33 +106,46 @@ export async function gameDetail(backend: Backend, key: string): Promise<GameDet
   return { id, type, title, image, format, year, genres, score, platforms, developers, key, source: 'igdb', description: null, articleFr: null, summaryEn: summary };
 }
 
-/** Personnages d'un jeu, page par page. */
-export function gameCharacterPage(backend: Backend, key: string, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean }> {
+export interface CharacterPage {
+  items: CharacterNode[];
+  hasNext: boolean;
+  /** Source Wikidata : nom anglais de chaque personnage (pour son wiki de fans). */
+  english?: Record<number, string>;
+}
+
+/** Personnages d'un jeu, page par page, tels que la source les donne (rapide : rien d'autre à attendre). */
+export function gameCharacterPage(backend: Backend, key: string, page: number): Promise<CharacterPage> {
   const parsed = parseGameKey(key);
   if (!parsed) return Promise.resolve({ items: [], hasNext: false });
-  return parsed.source === 'wikidata' ? wikidataCharacters(parsed.q, page) : igdbCharacters(backend, parsed.id, page);
+  return parsed.source === 'wikidata' ? wikidataCharacters(parsed.q, page) : gameCharacters(igdbCall(backend), parsed.id, page);
 }
 
 /**
- * Personnages d'un jeu d'IGDB. IGDB n'a pas de portrait pour beaucoup d'entre eux : on reprend
- * alors l'image de leur wiki de fans (Fandom), sinon l'image Wikipédia du même personnage, d'après
- * la fiche Wikidata liée à ce jeu IGDB.
+ * Portraits manquants, cherchés ensuite (la liste est déjà affichée) : image du wiki de fans
+ * (Fandom), sinon, pour IGDB, image Wikipédia du même personnage d'après la fiche Wikidata liée
+ * au jeu. Ne change ni la liste ni son ordre ; jamais d'erreur (au pire, rien de plus).
  */
-async function igdbCharacters(backend: Backend, igdbId: number, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean }> {
-  const call = igdbCall(backend);
-  const list = await gameCharacters(call, igdbId, page);
-  if (list.items.every((c) => c.image !== DEFAULT_CHARACTER)) return list;
+export async function betterCharacterImages(backend: Backend, key: string, page: CharacterPage): Promise<CharacterNode[]> {
+  const parsed = parseGameKey(key);
+  if (!parsed || page.items.every((c) => c.image !== DEFAULT_CHARACTER)) return page.items;
   try {
-    const game = await getGame(call, igdbId);
-    if (!game) return list;
-    const q = await wikidataForIgdb(igdbId, game.title).catch(() => null);
+    if (parsed.source === 'wikidata') {
+      const english = (c: CharacterNode) => page.english?.[c.id] ?? c.name;
+      const fandom = await fandomFor(`wd:${parsed.q}`, parsed.q, [], page.items.map(english));
+      return page.items.map((c) => (c.image === DEFAULT_CHARACTER && fandom.get(english(c)) ? { ...c, image: fandom.get(english(c)) as string } : c));
+    }
+    const call = igdbCall(backend);
+    const game = await getGame(call, parsed.id);
+    if (!game) return page.items;
+    const q = await wikidataForIgdb(parsed.id, game.title).catch(() => null);
     const [portraits, fandom] = await Promise.all([
       q ? wikidataPortraits(q).catch(() => []) : [],
-      fandomFor(`igdb:${igdbId}`, q, [game.title], list.items.map((c) => c.name)).catch(() => new Map<string, string>()),
+      fandomFor(`igdb:${parsed.id}`, q, [game.title], page.items.map((c) => c.name)).catch(() => new Map<string, string>()),
     ]);
-    return { ...list, items: withPortraits(list.items, portraits, fandom) };
+    const better = new Map(withPortraits(page.items, portraits, fandom).map((c) => [c.id, c]));
+    return page.items.map((c) => better.get(c.id) ?? c);
   } catch {
-    // IGDB ou Wikidata indisponible : les portraits d'IGDB seulement.
-    return list;
+    // Wikidata, Fandom ou le relais indisponible : les images de la source seulement.
+    return page.items;
   }
 }

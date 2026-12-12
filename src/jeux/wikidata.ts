@@ -10,10 +10,10 @@ import type { MediaCardInfo } from '../anilist/client';
 import { isAllowedImage } from '../domain/rules';
 import { fromWikidata } from '../domain/universe';
 import type { CharacterNode } from '../types';
-import { candidates, fandomImages } from './fandom';
-import { cachedGet } from './http';
+import { candidates, fandomImages } from '../wikis/fandom';
+import { cachedGet } from '../wikis/http';
 
-export { WikidataError } from './http';
+export { WikidataError } from '../wikis/http';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
@@ -250,7 +250,7 @@ export async function getWikidataGame(q: number): Promise<WikidataGame | null> {
  * principaux), puis ceux « présents dans » le jeu ; les plus connus d'abord. Image : celle de leur
  * article Wikipédia, sinon une image par défaut.
  */
-export async function wikidataCharacters(q: number, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean }> {
+export async function wikidataCharacters(q: number, page: number): Promise<{ items: CharacterNode[]; hasNext: boolean; english: Record<number, string> }> {
   // Les principaux : seulement la propriété « personnages » (P674), pas toute la fiche du jeu.
   const main =
     page === 1 ? claimItems({ id: `Q${q}`, claims: (await cachedGet<{ claims?: Record<string, Claim[]> }>(WIKIDATA_API, { action: 'wbgetclaims', entity: `Q${q}`, property: 'P674' })).claims }, 'P674') : [];
@@ -260,22 +260,17 @@ export async function wikidataCharacters(q: number, page: number): Promise<{ ite
   const titles = ids.map((id) => ents.get(id)?.sitelinks?.enwiki?.title).filter((t): t is string => Boolean(t));
   const images = await articleImages(titles);
   const fame = (id: string) => Object.keys(ents.get(id)?.sitelinks ?? {}).length + (main.includes(id) ? 100 : 0);
-  // Sans image Wikipédia : celle du wiki de fans du jeu, cherchée sous le nom anglais.
+  // Nom anglais de chacun : pour chercher ensuite son image dans le wiki de fans (sans attendre ici).
   const english = (id: string) => ents.get(id)?.labels?.en?.value ?? ents.get(id)?.labels?.mul?.value ?? label(ents.get(id), id);
   const known = ids.filter((id) => ents.has(id));
-  const missing = known.some((id) => {
-    const en = ents.get(id)?.sitelinks?.enwiki?.title;
-    return !(en && images.get(en));
-  });
-  const fan = missing ? await fandomFor(`wd:${q}`, q, [], known.map(english)).catch(() => new Map<string, string>()) : new Map<string, string>();
   const items = known
     .sort((a, b) => fame(b) - fame(a))
     .map((id): CharacterNode => {
       const e = ents.get(id);
       const en = e?.sitelinks?.enwiki?.title;
-      return { id: fromWikidata(qNumber(id)), name: label(e, id).slice(0, 200), nativeName: null, image: (en && images.get(en)) || fan.get(english(id)) || DEFAULT_CHARACTER, role: main.includes(id) ? 'MAIN' : null };
+      return { id: fromWikidata(qNumber(id)), name: label(e, id).slice(0, 200), nativeName: null, image: (en && images.get(en)) || DEFAULT_CHARACTER, role: main.includes(id) ? 'MAIN' : null };
     });
-  return { items, hasNext: page * PAGE_SIZE < found.total };
+  return { items, hasNext: page * PAGE_SIZE < found.total, english: Object.fromEntries(known.map((id) => [fromWikidata(qNumber(id)), english(id)])) };
 }
 
 // ---------- portraits pour les jeux d'IGDB ----------

@@ -1,7 +1,7 @@
 /** Portraits des wikis de fans (Fandom) : choix du wiki d'un jeu et images des personnages (réponses simulées). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isAllowedImage } from '../src/domain/rules';
-import { candidates, clearFandomChoices, fandomImages, samePage, wikiGuesses, wikiOf } from '../src/jeux/fandom';
+import { candidates, clearFandomChoices, fandomImages, samePage, wikiGuesses, wikiOf } from '../src/wikis/fandom';
 
 const IMG = (file: string) => `https://static.wikia.nocookie.net/wiki_en/images/a/ab/${file}.png/revision/latest/scale-to-width-down/400?cb=20240101`;
 
@@ -34,6 +34,7 @@ function fakeFetch(url: string): Response {
     });
   }
   if (u.hostname === 'red.fandom.com') return json({ query: { pages: { '1': { title: 'Link', thumbnail: { source: IMG('Autre_Link') } } } } });
+  if (u.hostname === 'lent.fandom.com') throw new DOMException('Délai dépassé', 'AbortError');
   throw new TypeError('Failed to fetch'); // wiki inexistant : refusé par le navigateur (pas de CORS sur la 404)
 }
 
@@ -61,12 +62,14 @@ describe('wikis de fans', () => {
   });
 
   it('wikis devinés d’après un titre', () => {
-    expect(wikiGuesses('The Witcher 3: Wild Hunt')).toEqual(['witcher3', 'witcher']);
-    expect(wikiGuesses('Red Dead Redemption 2')).toEqual(['reddeadredemption2', 'reddeadredemption', 'red']);
-    expect(wikiGuesses('Pokémon Legends: Z-A')).toEqual(['pokemonlegends', 'pokemon']);
+    // Attaché, puis avec des tirets (kimetsu-no-yaiba), sans le numéro, puis le premier mot.
+    expect(wikiGuesses('The Witcher 3: Wild Hunt')).toEqual(['witcher3', 'witcher-3', 'witcher']);
+    expect(wikiGuesses('Red Dead Redemption 2')).toEqual(['reddeadredemption2', 'red-dead-redemption-2', 'reddeadredemption', 'red']);
+    expect(wikiGuesses('Pokémon Legends: Z-A')).toEqual(['pokemonlegends', 'pokemon-legends', 'pokemon']);
     expect(candidates(['zelda:BotW', 'gamicus:BotW', 'zelda:Autre'], ['The Legend of Zelda'])).toEqual([
       { wiki: 'zelda', sure: true },
       { wiki: 'legendofzelda', sure: false },
+      { wiki: 'legend-of-zelda', sure: false },
       { wiki: 'legend', sure: false },
     ]);
   });
@@ -107,5 +110,29 @@ describe('wikis de fans', () => {
     calls = [];
     expect((await fandomImages('jeu:3', list, ['Link', 'Mario', 'Peach', 'Luigi'])).size).toBe(0);
     expect(calls).toEqual([]);
+  });
+
+  it('wiki inexistant : plus essayé pendant un jour, même pour un autre jeu (pas de refus en boucle)', async () => {
+    const names = ['Link', 'Zelda'];
+    await fandomImages('jeu:4', [{ wiki: 'witcher3', sure: false }, { wiki: 'zelda', sure: true }], names);
+    expect(calls).toEqual(['witcher3.fandom.com', 'zelda.fandom.com']);
+    calls = [];
+    expect((await fandomImages('jeu:5', [{ wiki: 'witcher3', sure: false }, { wiki: 'zelda', sure: true }], names)).size).toBe(2);
+    expect(calls).toEqual([]); // witcher3 sauté ; zelda déjà en cache
+  });
+
+  it('simple lenteur ou connexion coupée : le wiki n’est pas écarté', async () => {
+    const list = [{ wiki: 'lent', sure: true }];
+    await fandomImages('jeu:6', list, ['Link']);
+    calls = [];
+    await fandomImages('jeu:7', list, ['Link']);
+    expect(calls).toEqual(['lent.fandom.com']); // réessayé pour un autre jeu
+    vi.stubGlobal('navigator', { onLine: false });
+    calls = [];
+    await fandomImages('jeu:8', [{ wiki: 'autre', sure: true }], ['Link']);
+    vi.stubGlobal('navigator', { onLine: true });
+    calls = [];
+    await fandomImages('jeu:9', [{ wiki: 'autre', sure: true }], ['Link']);
+    expect(calls).toEqual(['autre.fandom.com']); // hors connexion, le refus ne prouvait rien
   });
 });
