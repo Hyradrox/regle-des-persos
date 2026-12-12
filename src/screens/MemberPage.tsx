@@ -1,13 +1,13 @@
 /**
  * Page d'un membre : ses personnages, ses tops 10, sa liste (lecture seule), avec sa bannière et son
- * thème. `?apercu=1` sur sa propre page : la montre telle que la famille la voit.
+ * thème, triés par sujet (`?sujet=`, au départ celui de l'application). `?apercu=1` sur sa propre
+ * page : la montre telle que la famille la voit.
  */
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../backend/context';
 import { rankingLabel, rankingUniverse } from '../domain/rules';
-import { universeOf, type Universe } from '../domain/universe';
-import { UniverseSwitch, useUniverse } from '../ui/universe';
+import { isUniverse, UNIVERSES, universeOf, type Universe } from '../domain/universe';
+import { SubjectFilter, useUniverse } from '../ui/universe';
 import type { RankingKey } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner, Tabs } from '../ui/components/basics';
 import { useData } from '../ui/useData';
@@ -17,22 +17,25 @@ import { RankingView, SubjectCharacters } from './Tops';
 export default function MemberPage() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const { backend, me, memberById } = useSession();
   const member = memberById.get(id);
   const tab = (['persos', 'top10', 'liste'] as const).find((t) => t === params.get('onglet')) ?? 'persos';
   const preview = params.get('apercu') === '1' && id === me.id;
   // Ma page vue par moi (hors aperçu) : « (vous) », pas de bouton « Défier ».
   const mine = id === me.id && !preview;
-  const q = (onglet?: string) => {
+  // Sujet affiché sur cette page (au départ, celui de l'application) ; gardé dans l'adresse.
+  const { universe } = useUniverse();
+  const asked = params.get('sujet');
+  const subject: Universe = isUniverse(asked) ? asked : universe;
+  const q = (onglet?: string, sujet: Universe = subject) => {
     const p = new URLSearchParams();
     if (onglet) p.set('onglet', onglet);
+    if (sujet !== universe) p.set('sujet', sujet);
     if (preview) p.set('apercu', '1');
     return p.size ? `?${p}` : '';
   };
   const { type, status } = useLibraryFilters();
-  // Sujet affiché sur cette page (au départ, celui de l'application).
-  const { universe } = useUniverse();
-  const [subject, setSubject] = useState<Universe>(universe);
   const data = useData(
     async () => {
       const [claims, tops, rankings, library, topChars] = await Promise.all([backend.claimsOf(id), backend.topsOf(id), backend.rankingsOf(id), backend.libraryOf(id), backend.topCharactersOf(id).catch(() => [])]);
@@ -51,7 +54,10 @@ export default function MemberPage() {
   }
   const lists = data.data ? (Object.entries(data.data.rankings) as [RankingKey, NonNullable<(typeof data.data.rankings)[RankingKey]>][]).filter(([k, l]) => l.length && rankingUniverse(k) === subject) : [];
   const library = data.data ? libraryOfUniverse(data.data.library, subject) : [];
-  const claimsCount = data.data?.claims.filter((c) => universeOf(c.animeId) === subject).length;
+  // Nombre de personnages par sujet (affiché dans le tri).
+  const allClaims = data.data?.claims;
+  const counts = allClaims ? Object.fromEntries(UNIVERSES.map((u) => [u.id, allClaims.filter((c) => universeOf(c.animeId) === u.id).length])) : undefined;
+  const claimsCount = counts?.[subject];
   const order = (k: string) => (k === 'anime' ? 0 : k === 'manga' ? 1 : k === 'all' ? 2 : 3);
 
   return (
@@ -84,7 +90,7 @@ export default function MemberPage() {
           </Link>
         </p>
       ) : null}
-      <UniverseSwitch label="Sujet affiché" value={subject} onChange={setSubject} compact />
+      <SubjectFilter label="Voir :" value={subject} counts={counts} onChange={(u) => navigate(`/membre/${id}${q(tab === 'persos' ? undefined : tab, u as Universe)}`, { replace: true })} />
       <Tabs
         label="Sections"
         items={[

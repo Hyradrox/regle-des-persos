@@ -8,7 +8,9 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { getMedia } from '../../anilist/client';
 import { characterGallery } from '../../anilist/gallery';
 import { autoMenu, clampFrame, DEFAULT_BANNER_Y, DEFAULT_FRAME, dragFrame, frameStyle, MENU_SECTIONS, ZOOM_MAX, type AvatarFrame, type Banner, type MenuImages, type MenuSection } from '../../domain/profile';
+import { pokemonImages } from '../../domain/pokemon';
 import { errorMessage } from '../../domain/rules';
+import { decodePokemonClaim, universeOf } from '../../domain/universe';
 import type { Member } from '../../types';
 import { useData } from '../useData';
 import { Avatar, ErrorBox, Loading } from './basics';
@@ -20,6 +22,8 @@ export interface CharacterChoice {
   id: number;
   name: string;
   image: string;
+  /** Œuvres où on l'a (jeux vidéo : leurs couvertures sont proposées comme autres images). */
+  works?: { title: string; image: string }[];
 }
 
 function Slider({ id, label, value, min, max, onChange, unit = '%' }: { id: string; label: string; value: number; min: number; max: number; onChange: (v: number) => void; unit?: string }) {
@@ -154,7 +158,7 @@ export function BannerEditor({ banner, characters, busy, onSave }: { banner: Ban
         {pickError ? <p className="notice notice-ko">{pickError}</p> : null}
         {characters.length ? (
           <>
-            <h3 className="small-title">Liée à un de mes personnages : bannières et scènes de ses anime</h3>
+            <h3 className="small-title">Liée à un de mes personnages (anime : bannières et scènes ; jeux et Pokémon : leurs images)</h3>
             <div className="field">
               <label htmlFor="banner-character">Personnage</label>
               <select id="banner-character" value={linked?.id ?? ''} onChange={(e) => setLinked(characters.find((c) => String(c.id) === e.target.value) ?? null)}>
@@ -265,7 +269,34 @@ function choice(url: string, label: string, selected: string | null, onPick: (ur
  * les couvertures et bannières des œuvres où il apparaît (à recadrer) ; pour la bannière, les
  * bannières officielles et des scènes d'épisodes.
  */
-export function CharacterGalleryPicker({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+export function CharacterGalleryPicker(props: { character: CharacterChoice; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+  return universeOf(props.character.id) === 'anime' ? <AniListGallery {...props} /> : <OtherGallery {...props} />;
+}
+
+/**
+ * Pokémon : les images de PokéAPI (illustration, chromatique, HOME, sprite) ; jeu vidéo : son image
+ * et les couvertures de ses jeux. Pas de bannière ni de scène, comme sur AniList.
+ */
+function OtherGallery({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+  const pokemon = universeOf(character.id) === 'pokemon';
+  const images = pokemon
+    ? pokemonImages(decodePokemonClaim(character.id).species)
+    : [{ url: character.image, label: `Image de ${character.name}` }, ...(character.works ?? []).map((w) => ({ url: w.image, label: `Couverture de ${w.title}` }))];
+  const unique = images.filter((im, i) => images.findIndex((x) => x.url === im.url) === i);
+  return (
+    <div className="stack">
+      <p className="small muted">
+        {pokemon
+          ? `Les images de ${character.name} chez PokéAPI : illustration, version chromatique, modèle 3D, sprite.`
+          : `L’image de ${character.name} et les couvertures de ses jeux.`}
+        {mode === 'avatar' ? ' Choisissez, puis recadrez.' : mode === 'banner' ? ' Placez-la ensuite de haut en bas.' : ''}
+      </p>
+      <ul className={`gallery${mode === 'banner' ? ' gallery-wide' : ''}`}>{unique.map((p) => choice(p.url, p.label, selected, onPick))}</ul>
+    </div>
+  );
+}
+
+function AniListGallery({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
   const gallery = useData(() => characterGallery(character.id), [character.id], { live: false });
   if (gallery.error) return <ErrorBox error={gallery.error} onRetry={gallery.reload} />;
   if (!gallery.data) return <Loading label={`Images de ${character.name}…`} />;

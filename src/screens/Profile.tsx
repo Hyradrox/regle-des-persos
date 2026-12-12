@@ -1,18 +1,20 @@
 /**
  * Mon profil : pseudo, avatar (un de mes personnages) et son cadrage, bannière, menu décoré avec
- * mes personnages, mot de passe, déconnexion.
+ * mes personnages (triés par sujet), mot de passe, déconnexion.
  */
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useSession } from '../backend/context';
 import type { DemoBackend } from '../backend/demo';
 import { DEFAULT_FRAME, THEME_LEVELS } from '../domain/profile';
+import { UNIVERSES, universeOf } from '../domain/universe';
 import { errorMessage, validName } from '../domain/rules';
 import type { ProfilePatch } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
 import { AvatarFramer, BannerEditor, CharacterGalleryPicker, MenuEditor, type CharacterChoice } from '../ui/components/personnalisation';
 import { useData } from '../ui/useData';
+import { SubjectFilter, useUniverse, type SubjectChoice } from '../ui/universe';
 
 const MIN_PASSWORD = 10;
 
@@ -31,10 +33,28 @@ export default function Profile() {
   const claims = useData(() => backend.claimsOf(me.id), [backend, me.id]);
   // Top 10 de tous les temps : facultatif (sert à remplir le menu dans l'ordre de préférence).
   const topChars = useData(() => backend.topCharactersOf(me.id).catch(() => []), [backend, me.id]);
-  const characters = (claims.data ?? []).map((c) => ({ id: c.characterId, name: c.characterName, image: c.characterImage }));
-  // Personnage du thème (pour proposer ses autres images en fond).
-  const themeCharacter = characters.find((c) => c.image === self?.theme) ?? null;
-  const ordered = [...[...(topChars.data ?? [])].sort((a, b) => a.rank - b.rank).map((t) => t.characterImage), ...characters.map((c) => c.image)];
+  // Tri par sujet des personnages proposés (avatar, thème, bannière, menu). Au départ : le sujet de
+  // l'application s'il a des personnages, sinon tous.
+  const { universe } = useUniverse();
+  const [picked, setPicked] = useState<SubjectChoice | null>(null);
+  const counts = Object.fromEntries(UNIVERSES.map((u) => [u.id, (claims.data ?? []).filter((c) => universeOf(c.characterId) === u.id).length]));
+  const subject: SubjectChoice = picked ?? (claims.data && !counts[universe] ? 'tous' : universe);
+  const inSubject = (characterId: number) => subject === 'tous' || universeOf(characterId) === subject;
+  // Un même Pokémon pris dans plusieurs jeux : proposé une seule fois.
+  const seen = new Set<string>();
+  const characters = (claims.data ?? [])
+    .filter((c) => inSubject(c.characterId) && !seen.has(c.characterImage) && Boolean(seen.add(c.characterImage)))
+    .map((c) => ({ id: c.characterId, name: c.characterName, image: c.characterImage, works: (claims.data ?? []).filter((w) => w.characterId === c.characterId).map((w) => ({ title: w.animeTitle, image: w.animeImage })) }));
+  // Personnage du thème (pour proposer ses autres images en fond), quel que soit le tri.
+  const themeClaim = (claims.data ?? []).find((c) => c.characterImage === self?.theme);
+  const themeCharacter = themeClaim ? { id: themeClaim.characterId, name: themeClaim.characterName, image: themeClaim.characterImage, works: [{ title: themeClaim.animeTitle, image: themeClaim.animeImage }] } : null;
+  const ordered = [
+    ...[...(topChars.data ?? [])]
+      .filter((t) => inSubject(t.characterId))
+      .sort((a, b) => a.rank - b.rank)
+      .map((t) => t.characterImage),
+    ...characters.map((c) => c.image),
+  ];
 
   const saveProfile = async (patch: ProfilePatch, ok: string) => {
     setBusy(true);
@@ -106,6 +126,16 @@ export default function Profile() {
         </form>
       </section>
 
+      {claims.data?.length ? (
+        <section className="card stack subject-card" aria-labelledby="mes-persos-title">
+          <h2 id="mes-persos-title" className="card-title">
+            Mes personnages
+          </h2>
+          <p className="small">Ceux proposés ci-dessous pour l’avatar, le thème, la bannière et les icônes du menu.</p>
+          <SubjectFilter label="Sujet :" value={subject} counts={counts} withAll onChange={setPicked} />
+        </section>
+      ) : null}
+
       <section className="card stack" aria-labelledby="avatar-title">
         <h2 id="avatar-title" className="card-title">
           Avatar
@@ -114,6 +144,8 @@ export default function Profile() {
           <ErrorBox error={claims.error} onRetry={claims.reload} />
         ) : !claims.data ? (
           <Loading />
+        ) : !characters.length && claims.data.length ? (
+          <p className="muted">Aucun personnage dans ce sujet : choisissez-en un autre au-dessus.</p>
         ) : claims.data.length ? (
           <>
             <p className="small">Choisissez un de vos personnages comme avatar.</p>
@@ -122,15 +154,15 @@ export default function Profile() {
                 <Avatar member={self ? { ...self, avatarUrl: null } : undefined} size={56} />
                 <span>Initiale</span>
               </button>
-              {claims.data.map((c) => (
-                <button key={c.characterId} type="button" className={`avatar-choice${self?.avatarUrl === c.characterImage ? ' on' : ''}`} aria-pressed={self?.avatarUrl === c.characterImage} disabled={busy}
+              {characters.map((c) => (
+                <button key={c.id} type="button" className={`avatar-choice${self?.avatarUrl === c.image ? ' on' : ''}`} aria-pressed={self?.avatarUrl === c.image} disabled={busy}
                   onClick={() => {
-                    setGalleryFor({ id: c.characterId, name: c.characterName, image: c.characterImage });
-                    void saveProfile({ avatarUrl: c.characterImage, avatarFrame: DEFAULT_FRAME }, `${c.characterName} est votre avatar.`);
+                    setGalleryFor(c);
+                    void saveProfile({ avatarUrl: c.image, avatarFrame: DEFAULT_FRAME }, `${c.name} est votre avatar.`);
                   }}
                 >
-                  <img src={c.characterImage} alt="" width={56} height={56} loading="lazy" />
-                  <span>{c.characterName}</span>
+                  <img src={c.image} alt="" width={56} height={56} loading="lazy" />
+                  <span>{c.name}</span>
                 </button>
               ))}
             </div>
@@ -213,7 +245,7 @@ export default function Profile() {
             ) : null}
           </>
         ) : (
-          <p className="muted">Prenez d’abord des personnages : l’application pourra prendre leurs couleurs.</p>
+          <p className="muted">{claims.data?.length ? 'Aucun personnage dans ce sujet : choisissez-en un autre dans « Mes personnages ».' : 'Prenez d’abord des personnages : l’application pourra prendre leurs couleurs.'}</p>
         )}
       </section>
 
@@ -235,7 +267,7 @@ export default function Profile() {
             <MenuEditor key={JSON.stringify(self?.menuImages ?? {})} images={self?.menuImages ?? {}} characters={characters} ordered={ordered} busy={busy} onSave={(menuImages) => void saveProfile({ menuImages }, 'Menu enregistré.')} />
           </>
         ) : (
-          <p className="muted">Prenez d’abord des personnages : vous pourrez en décorer votre menu.</p>
+          <p className="muted">{claims.data?.length ? 'Aucun personnage dans ce sujet : choisissez-en un autre dans « Mes personnages ».' : 'Prenez d’abord des personnages : vous pourrez en décorer votre menu.'}</p>
         )}
       </section>
 

@@ -2941,6 +2941,30 @@ select option {
 .side-universe {
   margin: -0.4rem 0 0.8rem;
 }
+/* Tri par sujet d'une page (profil, page d'un membre). */
+.subject-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+  margin: 0 0 1rem;
+}
+.subject-filter .universe-switch {
+  margin: 0;
+}
+.subject-filter-label {
+  font-weight: 800;
+}
+.universe-count {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-left: 0.2rem;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 0.8em;
+  text-align: center;
+}
 .side-universe .universe-switch {
   flex-direction: column;
   margin: 0;

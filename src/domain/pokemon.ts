@@ -55,3 +55,15 @@ export function slotBadge(rank: number | null): string {
 const SPRITES = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
 export const spriteUrl = (species: number): string => `${SPRITES}${species}.png`;
 export const artworkUrl = (species: number): string => `${SPRITES}other/official-artwork/${species}.png`;
+
+/** Les images d'un Pokémon chez PokéAPI (illustration, chromatique, modèle 3D HOME, sprite). */
+export function pokemonImages(species: number): { url: string; label: string }[] {
+  return [
+    { url: artworkUrl(species), label: 'Illustration officielle' },
+    { url: `${SPRITES}other/official-artwork/shiny/${species}.png`, label: 'Illustration chromatique' },
+    { url: `${SPRITES}other/home/${species}.png`, label: 'Modèle HOME' },
+    { url: `${SPRITES}other/home/shiny/${species}.png`, label: 'Modèle HOME chromatique' },
+    { url: spriteUrl(species), label: 'Sprite' },
+    { url: `${SPRITES}shiny/${species}.png`, label: 'Sprite chromatique' },
+  ];
+}

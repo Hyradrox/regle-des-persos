@@ -3,7 +3,7 @@
  * change toute l'application (Explorer, Défilé, Mes tops, Tournoi, Ma liste, Duels, Famille).
  * Gardé dans ce navigateur. Les pages de membre ont en plus leur propre choix de sujet.
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { isUniverse, UNIVERSES, type Universe } from '../domain/universe';
 
 const KEY = 'regle-des-persos:sujet';
@@ -56,6 +56,55 @@ export function UniverseSwitch({ label = 'Sujet', value, onChange, compact = fal
           <span aria-hidden="true">{u.emoji}</span> {u.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Choix local d'un sujet, ou « Tous ». */
+export type SubjectChoice = Universe | 'tous';
+
+/**
+ * Tri par sujet d'une page (profil, page d'un membre) : libellé visible, nombre de personnages
+ * par sujet, et « Tous » en option. Ne change pas le sujet de l'application.
+ */
+export function SubjectFilter({
+  label,
+  value,
+  onChange,
+  counts,
+  withAll = false,
+}: {
+  label: string;
+  value: SubjectChoice;
+  onChange: (u: SubjectChoice) => void;
+  counts?: Partial<Record<Universe, number>>;
+  withAll?: boolean;
+}) {
+  const id = useId();
+  const total = counts ? Object.values(counts).reduce((a, b) => a + (b ?? 0), 0) : undefined;
+  const options: { id: SubjectChoice; emoji: string; label: string; count?: number }[] = [
+    ...(withAll ? [{ id: 'tous' as const, emoji: '✨', label: 'Tous', count: total }] : []),
+    ...UNIVERSES.map((u) => ({ id: u.id, emoji: u.emoji, label: u.label, count: counts?.[u.id] })),
+  ];
+  return (
+    <div className="subject-filter">
+      <span className="subject-filter-label" id={id}>
+        {label}
+      </span>
+      <div className="universe-switch universe-switch-compact" role="group" aria-labelledby={id}>
+        {options.map((o) => (
+          <button key={o.id} type="button" className={`universe-btn${value === o.id ? ' on' : ''}`} aria-pressed={value === o.id} onClick={() => onChange(o.id)}>
+            <span aria-hidden="true">{o.emoji}</span> {o.label}
+            {o.count !== undefined ? (
+              <span className="universe-count">
+                {' '}
+                {o.count}
+                <span className="sr-only"> personnage{o.count > 1 ? 's' : ''}</span>
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

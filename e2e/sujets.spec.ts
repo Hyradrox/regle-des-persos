@@ -79,9 +79,32 @@ test('Pokémon : une équipe de 6, un légendaire, un fabuleux ; un Pokémon a u
   const team = page.locator('.anime-top', { hasText: 'Pokémon Rouge et Bleu' });
   await expect(team).toContainText('6/6 + L + F');
   await expect(team).toContainText('Mewtwo');
-  // Même page, sujet anime : rien de Pokémon.
-  await page.getByRole('group', { name: 'Sujet affiché' }).getByRole('button', { name: 'Anime & manga' }).click();
+  // Le tri de la page dit combien de personnages il y a dans chaque sujet.
+  const voir = page.getByRole('group', { name: 'Voir :' });
+  await expect(voir.getByRole('button', { name: /^Pokémon 8 personnages$/ })).toHaveAttribute('aria-pressed', 'true');
+  // Même page, sujet anime : rien de Pokémon ; le choix est gardé dans l'adresse.
+  await voir.getByRole('button', { name: /^Anime & manga/ }).click();
+  await expect(page).toHaveURL(/sujet=anime/);
   await expect(page.locator('.anime-top', { hasText: 'Pokémon' })).toHaveCount(0);
+  await page.getByRole('link', { name: /^Tops 10/ }).click();
+  await expect(page).toHaveURL(/onglet=top10.*sujet=anime|sujet=anime.*onglet=top10/);
+  await expectAccessible(page);
+
+  // Mon profil : les personnages proposés (avatar, thème, bannière, menu) triés par sujet.
+  await switchTo(page, 'Robin');
+  await open(page, '/profil');
+  const sujet = page.getByRole('group', { name: 'Sujet :' });
+  await expect(sujet.getByRole('button', { name: /^Pokémon/ })).toHaveAttribute('aria-pressed', 'true');
+  const avatar = page.getByRole('region', { name: 'Avatar' });
+  await expect(avatar.getByRole('button', { name: 'Mewtwo', exact: true })).toBeVisible();
+  // Autres images d'un Pokémon : celles de PokéAPI (illustration, chromatique, HOME, sprite).
+  await avatar.getByRole('button', { name: 'Pikachu', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Autres images de Pikachu' }).locator('.gallery li')).toHaveCount(6);
+  await expectAccessible(page);
+  await sujet.getByRole('button', { name: /^Anime & manga/ }).click();
+  await expect(avatar.getByRole('button', { name: 'Mewtwo', exact: true })).toHaveCount(0);
+  await sujet.getByRole('button', { name: /^Tous/ }).click();
+  await expect(avatar.getByRole('button', { name: 'Mewtwo', exact: true })).toBeVisible();
 });
 
 test('défilé : jeux vidéo (seulement ceux avec des personnages), puis Pokémon jeu après jeu', async ({ page }) => {
