@@ -12,6 +12,9 @@ import { EmptyState, ErrorBox, PageHeader, SkeletonGrid, Tabs } from '../ui/comp
 import { MediaCard, MediaGrid } from '../ui/components/media';
 import { useData, useDebounced } from '../ui/useData';
 import { useFrenchTitles } from '../ui/useFrench';
+import { useUniverse } from '../ui/universe';
+import { GamesExplorer } from './jeux/GamesExplorer';
+import { PokemonGames } from './pokemon/PokemonGames';
 
 const SORTS: { id: MediaSort; label: string }[] = [
   { id: 'POPULARITY_DESC', label: 'Les plus populaires' },
@@ -65,7 +68,7 @@ function Results({ type, search, genre, sort }: { type: MediaType; search: strin
   );
 }
 
-export default function Explorer() {
+function AnimeExplorer() {
   const [params, setParams] = useSearchParams();
   const { self } = useSession();
   const canSort = Boolean(self?.canSort);
@@ -146,4 +149,19 @@ export default function Explorer() {
       </p>
     </>
   );
+}
+
+/** L'Explorer change avec le sujet : anime et manga, jeux vidéo, jeux Pokémon. */
+export default function Explorer() {
+  const { universe } = useUniverse();
+  if (universe === 'jeux') return <GamesExplorer />;
+  if (universe === 'pokemon') {
+    return (
+      <>
+        <PageHeader title="Explorer" subtitle="Les jeux Pokémon : choisissez-en un pour y composer votre équipe (6 Pokémon, un légendaire, un fabuleux)." />
+        <PokemonGames />
+      </>
+    );
+  }
+  return <AnimeExplorer />;
 }

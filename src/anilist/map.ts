@@ -1,5 +1,5 @@
 /** Conversion des réponses d'AniList vers les types de l'application. Fonctions pures (tests/anilist.test.ts). */
-import { IMAGE_PREFIX } from '../domain/rules';
+import { isAllowedImage } from '../domain/rules';
 import type { CharacterNode, MediaDetail, MediaRef, MediaType } from '../types';
 
 export const DEFAULT_COVER = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/default.jpg';
@@ -34,7 +34,7 @@ export interface RawCharacterEdge {
 
 /** Image AniList seulement (les autres adresses sont refusées, ici comme dans la base). */
 export function safeImage(url: string | null | undefined, fallback: string): string {
-  return typeof url === 'string' && url.startsWith(IMAGE_PREFIX) && url.length <= 500 && !/[\s"'<>]/.test(url) ? url : fallback;
+  return isAllowedImage(url) ? url : fallback;
 }
 
 /** Titre affiché : anglais s'il existe, sinon romaji, sinon japonais. */

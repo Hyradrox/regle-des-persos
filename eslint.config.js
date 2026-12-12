@@ -17,4 +17,6 @@ export default tseslint.config(
       'no-console': ['warn', { allow: ['warn', 'error'] }],
     },
   },
+  // Scripts lancés à la main avec Node (scripts/pokeapi.mjs).
+  { files: ['scripts/**/*.mjs'], languageOptions: { globals: globals.node } },
 );

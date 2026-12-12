@@ -3,14 +3,21 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { searchMedia, type MediaCardInfo } from '../../anilist/client';
 import { formatLabel } from '../../anilist/map';
+import { useSession } from '../../backend/context';
+import { workPath } from '../../domain/universe';
+import { searchGames } from '../../jeux/client';
+import { loadPokemon, pokemonGameRef } from '../../pokemon';
 import type { MediaRef, MediaType } from '../../types';
 import { useData, useDebounced } from '../useData';
 import { useFrenchTitles } from '../useFrench';
 import { ErrorBox, Loading } from './basics';
 
 export function mediaPath(m: Pick<MediaRef, 'id' | 'type'>): string {
-  return `/${m.type === 'ANIME' ? 'anime' : 'manga'}/${m.id}`;
+  return workPath(m.id, m.type);
 }
+
+/** « (anime) », « (manga) », « (jeu) », « (jeu Pokémon) » pour les lecteurs d'écran. */
+const TYPE_LABEL: Record<MediaType, string> = { ANIME: 'anime', MANGA: 'manga', JEU: 'jeu', POKEJEU: 'jeu Pokémon' };
 
 export function MediaCard({ media, extra }: { media: MediaRef & Partial<Pick<MediaCardInfo, 'format' | 'year' | 'score'>>; extra?: ReactNode }) {
   const meta = [media.type === 'MANGA' ? 'Manga' : null, formatLabel(media.format ?? null) || null, media.year ?? null].filter(Boolean).join(' · ');
@@ -22,7 +29,7 @@ export function MediaCard({ media, extra }: { media: MediaRef & Partial<Pick<Med
           {media.score ? (
             <span className="score-chip">
               <span aria-hidden="true">★</span> {media.score}
-              <span className="sr-only"> % sur AniList</span>
+              <span className="sr-only">{media.type === 'JEU' ? ' sur 100 (IGDB)' : ' % sur AniList'}</span>
             </span>
           ) : null}
         </span>
@@ -46,7 +53,7 @@ export function MediaLine({ media, children, rank }: { media: MediaRef; children
       <img src={media.image} alt="" loading="lazy" width={46} height={65} />
       <Link to={mediaPath(media)} className="media-line-title">
         {media.title}
-        <span className="sr-only">{media.type === 'MANGA' ? ' (manga)' : ' (anime)'}</span>
+        <span className="sr-only"> ({TYPE_LABEL[media.type]})</span>
       </Link>
       {media.type === 'MANGA' ? <span className="tag">Manga</span> : null}
       <div className="media-line-actions">{children}</div>
@@ -72,10 +79,25 @@ export function CharacterCard({ image, name, children, highlight, badge }: { ima
  * `types` : types proposés ; `exclude` : identifiants déjà présents ; `genre` : limite à un genre.
  */
 export function MediaPicker({ types, onPick, exclude, label, genre }: { types: MediaType[]; onPick: (m: MediaRef) => void; exclude: Set<number>; label: string; genre?: string }) {
+  const { backend } = useSession();
   const [type, setType] = useState<MediaType>(types[0]);
   const [q, setQ] = useState('');
   const search = useDebounced(q.trim(), 450);
-  const res = useData(() => (search.length >= 2 ? searchMedia({ type, search, genre }) : Promise.resolve(null)), [search, type, genre], { live: false });
+  // AniList (anime, manga), IGDB (jeux) ou la liste des jeux Pokémon.
+  const res = useData(
+    async () => {
+      if (search.length < 2) return null;
+      if (type === 'JEU') return { items: await searchGames((r) => backend.jeux(r), search) };
+      if (type === 'POKEJEU') {
+        const data = await loadPokemon();
+        const needle = search.toLowerCase();
+        return { items: data.games.filter((g) => g.name.toLowerCase().includes(needle)).map((g) => ({ ...pokemonGameRef(g), year: g.year })) };
+      }
+      return searchMedia({ type, search, genre });
+    },
+    [search, type, genre],
+    { live: false },
+  );
   const french = useFrenchTitles(res.data?.items.slice(0, 8) ?? []);
   return (
     <div className="picker">

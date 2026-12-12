@@ -2,15 +2,17 @@
  * Page d'un membre : ses personnages, ses tops 10, sa liste (lecture seule), avec sa bannière et son
  * thème. `?apercu=1` sur sa propre page : la montre telle que la famille la voit.
  */
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../backend/context';
-import { rankingLabel } from '../domain/rules';
+import { rankingLabel, rankingUniverse } from '../domain/rules';
+import { universeOf, type Universe } from '../domain/universe';
+import { UniverseSwitch, useUniverse } from '../ui/universe';
 import type { RankingKey } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner, Tabs } from '../ui/components/basics';
 import { useData } from '../ui/useData';
-import { TopCharactersView } from './Tournoi';
-import { LibraryFilters, LibraryList, librarySummary, useLibraryFilters } from './Library';
-import { CharacterTops, RankingView } from './Tops';
+import { LibraryFilters, LibraryList, libraryOfUniverse, librarySummary, useLibraryFilters } from './Library';
+import { RankingView, SubjectCharacters } from './Tops';
 
 export default function MemberPage() {
   const { id = '' } = useParams();
@@ -28,6 +30,9 @@ export default function MemberPage() {
     return p.size ? `?${p}` : '';
   };
   const { type, status } = useLibraryFilters();
+  // Sujet affiché sur cette page (au départ, celui de l'application).
+  const { universe } = useUniverse();
+  const [subject, setSubject] = useState<Universe>(universe);
   const data = useData(
     async () => {
       const [claims, tops, rankings, library, topChars] = await Promise.all([backend.claimsOf(id), backend.topsOf(id), backend.rankingsOf(id), backend.libraryOf(id), backend.topCharactersOf(id).catch(() => [])]);
@@ -44,7 +49,9 @@ export default function MemberPage() {
       </>
     );
   }
-  const lists = data.data ? (Object.entries(data.data.rankings) as [RankingKey, NonNullable<(typeof data.data.rankings)[RankingKey]>][]).filter(([, l]) => l.length) : [];
+  const lists = data.data ? (Object.entries(data.data.rankings) as [RankingKey, NonNullable<(typeof data.data.rankings)[RankingKey]>][]).filter(([k, l]) => l.length && rankingUniverse(k) === subject) : [];
+  const library = data.data ? libraryOfUniverse(data.data.library, subject) : [];
+  const claimsCount = data.data?.claims.filter((c) => universeOf(c.animeId) === subject).length;
   const order = (k: string) => (k === 'anime' ? 0 : k === 'manga' ? 1 : k === 'all' ? 2 : 3);
 
   return (
@@ -62,7 +69,7 @@ export default function MemberPage() {
       <ProfileBanner banner={member.banner} />
       <div className="member-head">
         <Avatar member={member} size={72} />
-        <PageHeader title={mine ? `${member.displayName} (vous)` : member.displayName} subtitle={data.data ? librarySummary(data.data.library) : undefined} />
+        <PageHeader title={mine ? `${member.displayName} (vous)` : member.displayName} subtitle={data.data ? librarySummary(library, subject) : undefined} />
       </div>
       {preview ? (
         <p>
@@ -77,12 +84,13 @@ export default function MemberPage() {
           </Link>
         </p>
       ) : null}
+      <UniverseSwitch label="Sujet affiché" value={subject} onChange={setSubject} compact />
       <Tabs
         label="Sections"
         items={[
-          { to: `/membre/${id}${q()}`, label: 'Personnages', current: tab === 'persos', count: data.data?.claims.length },
+          { to: `/membre/${id}${q()}`, label: subject === 'pokemon' ? 'Équipes' : 'Personnages', current: tab === 'persos', count: claimsCount },
           { to: `/membre/${id}${q('top10')}`, label: 'Tops 10', current: tab === 'top10', count: lists.length },
-          { to: `/membre/${id}${q('liste')}`, label: 'Liste', current: tab === 'liste', count: data.data?.library.length },
+          { to: `/membre/${id}${q('liste')}`, label: 'Liste', current: tab === 'liste', count: data.data ? library.length : undefined },
         ]}
       />
       {data.error ? (
@@ -90,17 +98,7 @@ export default function MemberPage() {
       ) : !data.data ? (
         <Loading />
       ) : tab === 'persos' ? (
-        <>
-          {data.data.topChars.length ? (
-            <section className="card" aria-labelledby="alltime-title">
-              <h2 id="alltime-title" className="card-title">
-                Top 10 de tous les temps
-              </h2>
-              <TopCharactersView entries={data.data.topChars} />
-            </section>
-          ) : null}
-          <CharacterTops claims={data.data.claims} tops={data.data.tops} editable={false} />
-        </>
+        <SubjectCharacters universe={subject} claims={data.data.claims} tops={data.data.tops} topChars={data.data.topChars} editable={false} />
       ) : tab === 'top10' ? (
         lists.length ? (
           lists
@@ -116,8 +114,8 @@ export default function MemberPage() {
         )
       ) : (
         <>
-          <LibraryFilters entries={data.data.library} />
-          <LibraryList entries={data.data.library.filter((e) => (!type || e.type === type) && (!status || e.status === status))} editable={false} />
+          <LibraryFilters entries={library} universe={subject} />
+          <LibraryList entries={library.filter((e) => (!type || e.type === type) && (!status || e.status === status))} editable={false} />
         </>
       )}
     </>

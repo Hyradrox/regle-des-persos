@@ -4,13 +4,16 @@ import { Link, useSearchParams } from 'react-router';
 import { useSession } from '../backend/context';
 import { GENRES } from '../domain/genres';
 import { isJojoTitle, jojoSection, JOJO_NAME } from '../domain/jojo';
-import { errorMessage, move, rankingKeyValid, rankingLabel, RANKING_SIZE } from '../domain/rules';
-import type { AnimeTop, Claim, MediaRef, MediaType, RankingEntry, RankingKey } from '../types';
+import { errorMessage, move, rankingKeysOf, rankingKeyValid, rankingLabel, rankingUniverse, RANKING_SIZE } from '../domain/rules';
+import type { AnimeTop, Claim, MediaRef, MediaType, RankingEntry, RankingKey, TopCharacter } from '../types';
 import { EmptyState, ErrorBox, Loading, PageHeader, plural, Tabs } from '../ui/components/basics';
 import { useToast } from '../ui/components/feedback';
 import { MediaLine, MediaPicker } from '../ui/components/media';
 import { useData } from '../ui/useData';
 import { TopCharactersView } from './Tournoi';
+import { universeOf, workPath, type Universe } from '../domain/universe';
+import { useUniverse } from '../ui/universe';
+import { PokemonTeams } from './pokemon/PokemonTeams';
 
 interface TopGroup {
   animeId: number;
@@ -63,7 +66,7 @@ function JojoCard({ groups }: { groups: TopGroup[] }) {
       {parts.map(({ g, label }) => (
         <section key={g.animeId} className="jojo-part" aria-labelledby={`at-${g.animeId}`}>
           <h4 id={`at-${g.animeId}`} className="jojo-part-title">
-            <Link to={`/anime/${g.animeId}`}>{label}</Link>
+            <Link to={workPath(g.animeId)}>{label}</Link>
             {g.size ? <span className="tag">Top {g.size}</span> : null}
           </h4>
           <TopCharacters g={g} />
@@ -88,8 +91,8 @@ export function CharacterTops({ claims, tops, editable }: { claims: Claim[]; top
   const shown = [...groups.values()].filter((g) => g.claims.length || editable);
   if (!shown.length) {
     return (
-      <EmptyState action={editable ? <Link className="btn btn-primary" to="/explorer">Explorer les anime</Link> : undefined}>
-        {editable ? 'Aucun personnage pour l’instant. Ouvrez un anime, choisissez la taille de votre top, puis vos personnages.' : 'Aucun personnage pour l’instant.'}
+      <EmptyState action={editable ? <Link className="btn btn-primary" to="/explorer">Explorer</Link> : undefined}>
+        {editable ? 'Aucun personnage pour l’instant. Ouvrez une œuvre, choisissez la taille de votre top, puis vos personnages.' : 'Aucun personnage pour l’instant.'}
       </EmptyState>
     );
   }
@@ -103,7 +106,7 @@ export function CharacterTops({ claims, tops, editable }: { claims: Claim[]; top
           <div className="anime-top-head">
             <img src={g.image} alt="" width={46} height={65} loading="lazy" />
             <h3 id={`at-${g.animeId}`}>
-              <Link to={`/anime/${g.animeId}`}>{g.title}</Link>
+              <Link to={workPath(g.animeId)}>{g.title}</Link>
             </h3>
             {g.size ? <span className="tag">Top {g.size}</span> : null}
           </div>
@@ -132,7 +135,7 @@ function RankingEditor({ listKey, entries }: { listKey: RankingKey; entries: Ran
   const { backend } = useSession();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const types: MediaType[] = listKey === 'anime' ? ['ANIME'] : listKey === 'manga' ? ['MANGA'] : ['ANIME', 'MANGA'];
+  const types: MediaType[] = listKey === 'anime' ? ['ANIME'] : listKey === 'manga' ? ['MANGA'] : listKey === 'jeux' ? ['JEU'] : listKey === 'pokemon' ? ['POKEJEU'] : ['ANIME', 'MANGA'];
   const genre = listKey.startsWith('genre:') ? listKey.slice(6) : undefined;
 
   const save = async (items: MediaRef[], ok?: string) => {
@@ -191,12 +194,51 @@ function RankingEditor({ listKey, entries }: { listKey: RankingKey; entries: Ran
   );
 }
 
+/**
+ * Un sujet : son Top 10 de tous les temps (tournoi), puis ses personnages par œuvre (anime, jeux)
+ * ou ses équipes par jeu (Pokémon). Aussi utilisé sur la page d'un membre.
+ */
+export function SubjectCharacters({ universe, claims, tops, topChars, editable }: { universe: Universe; claims: Claim[]; tops: AnimeTop[]; topChars: TopCharacter[]; editable: boolean }) {
+  const mine = claims.filter((c) => universeOf(c.animeId) === universe);
+  const myTops = tops.filter((t) => universeOf(t.animeId) === universe);
+  const top10 = topChars.filter((e) => universeOf(e.characterId) === universe).sort((a, b) => a.rank - b.rank);
+  const what = universe === 'pokemon' ? 'Pokémon' : 'personnages';
+  const title = `${editable ? 'Mon ' : ''}Top 10${universe === 'pokemon' ? ' Pokémon' : ''} de tous les temps`;
+  return (
+    <>
+      {editable || top10.length ? (
+        <section className="card" aria-labelledby="alltime-title">
+          <h2 id="alltime-title" className="card-title">
+            {title.charAt(0).toUpperCase() + title.slice(1)}
+          </h2>
+          {top10.length ? (
+            <TopCharactersView entries={top10} />
+          ) : (
+            <p className="muted">{mine.length >= 2 ? `Pas encore de Top 10 : faites s’affronter vos ${what} dans le tournoi.` : `Choisissez au moins 2 ${what}, puis lancez le tournoi.`}</p>
+          )}
+          {editable ? (
+            <p>
+              <Link className="btn btn-secondary btn-sm" to="/tournoi">
+                {top10.length ? 'Refaire le tournoi' : 'Lancer le tournoi'}
+              </Link>
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {universe === 'pokemon' ? <PokemonTeams claims={mine} tops={myTops} editable={editable} /> : <CharacterTops claims={mine} tops={myTops} editable={editable} />}
+    </>
+  );
+}
+
 export default function Tops() {
   const { backend, me } = useSession();
+  const { universe } = useUniverse();
   const [params, setParams] = useSearchParams();
   const tab = params.get('onglet') === 'top10' ? 'top10' : 'persos';
-  const raw = params.get('liste') ?? 'anime';
-  const listKey: RankingKey = rankingKeyValid(raw) ? raw : 'anime';
+  // Listes Top 10 du sujet choisi (une liste d'un autre sujet dans l'adresse : la première du sujet).
+  const keys = rankingKeysOf(universe);
+  const raw = params.get('liste') ?? keys[0];
+  const listKey: RankingKey = rankingKeyValid(raw) && rankingUniverse(raw) === universe ? raw : keys[0];
   const data = useData(
     async () => {
       // Top 10 personnages : facultatif (la base peut ne pas encore avoir la table).
@@ -213,7 +255,7 @@ export default function Tops() {
       <Tabs
         label="Sections"
         items={[
-          { to: '/tops', label: 'Mes personnages', current: tab === 'persos', count: data.data?.claims.length },
+          { to: '/tops', label: universe === 'pokemon' ? 'Mes équipes' : 'Mes personnages', current: tab === 'persos', count: data.data?.claims.filter((c) => universeOf(c.animeId) === universe).length },
           { to: `/tops?onglet=top10&liste=${encodeURIComponent(listKey)}`, label: 'Mes tops 10', current: tab === 'top10' },
         ]}
       />
@@ -222,43 +264,30 @@ export default function Tops() {
       ) : !data.data ? (
         <Loading />
       ) : tab === 'persos' ? (
-        <>
-          <section className="card" aria-labelledby="alltime-title">
-            <h2 id="alltime-title" className="card-title">
-              Mon Top 10 de tous les temps
-            </h2>
-            {data.data.topChars.length ? (
-              <TopCharactersView entries={data.data.topChars} />
-            ) : (
-              <p className="muted">{data.data.claims.length >= 2 ? 'Pas encore de Top 10 : faites s’affronter vos personnages dans le tournoi.' : 'Choisissez au moins 2 personnages (défilé ou explorer), puis lancez le tournoi.'}</p>
-            )}
-            <p>
-              <Link className="btn btn-secondary btn-sm" to="/tournoi">
-                {data.data.topChars.length ? 'Refaire le tournoi' : 'Lancer le tournoi'}
-              </Link>
-            </p>
-          </section>
-          <CharacterTops claims={data.data.claims} tops={data.data.tops} editable />
-        </>
+        <SubjectCharacters universe={universe} claims={data.data.claims} tops={data.data.tops} topChars={data.data.topChars} editable />
       ) : (
         <>
           <div className="list-picker" role="group" aria-label="Choix de la liste">
-            {(['anime', 'manga', 'all'] as RankingKey[]).map((k) => (
+            {keys.map((k) => (
               <button key={k} type="button" className={`chip-btn${listKey === k ? ' on' : ''}`} aria-pressed={listKey === k} onClick={() => setList(k)}>
                 {rankingLabel(k)} <span className="tab-count">{data.data?.rankings[k]?.length ?? 0}</span>
               </button>
             ))}
-            <label className="sr-only" htmlFor="genre-list">
-              Top 10 par genre
-            </label>
-            <select id="genre-list" value={listKey.startsWith('genre:') ? listKey : ''} onChange={(e) => e.target.value && setList(e.target.value)}>
-              <option value="">Top 10 par genre…</option>
-              {GENRES.map((g) => (
-                <option key={g.id} value={`genre:${g.id}`}>
-                  {g.label} ({data.data?.rankings[`genre:${g.id}`]?.length ?? 0})
-                </option>
-              ))}
-            </select>
+            {universe === 'anime' ? (
+              <>
+                <label className="sr-only" htmlFor="genre-list">
+                  Top 10 par genre
+                </label>
+                <select id="genre-list" value={listKey.startsWith('genre:') ? listKey : ''} onChange={(e) => e.target.value && setList(e.target.value)}>
+                  <option value="">Top 10 par genre…</option>
+                  {GENRES.map((g) => (
+                    <option key={g.id} value={`genre:${g.id}`}>
+                      {g.label} ({data.data?.rankings[`genre:${g.id}`]?.length ?? 0})
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
           </div>
           <h2>{rankingLabel(listKey)}</h2>
           <RankingEditor key={listKey} listKey={listKey} entries={data.data.rankings[listKey] ?? []} />

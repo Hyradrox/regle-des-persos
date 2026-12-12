@@ -5,6 +5,7 @@ import { Connexion } from './screens/Connexion';
 import Home from './screens/Home';
 import { ErrorBox, Loading } from './ui/components/basics';
 import { Layout } from './ui/components/Layout';
+import { UniverseProvider } from './ui/universe';
 
 const Explorer = lazy(() => import('./screens/Explorer'));
 const MediaPage = lazy(() => import('./screens/MediaPage'));
@@ -20,6 +21,8 @@ const NotFound = lazy(() => import('./screens/NotFound'));
 const Defile = lazy(() => import('./screens/Defile'));
 const Tournoi = lazy(() => import('./screens/Tournoi'));
 const Menu = lazy(() => import('./screens/Menu'));
+const GamePage = lazy(() => import('./screens/jeux/GamePage'));
+const PokemonGamePage = lazy(() => import('./screens/pokemon/PokemonGamePage'));
 
 function RouteError() {
   const error = useRouteError();
@@ -50,6 +53,8 @@ const router = createHashRouter([
           { path: 'explorer', element: <Explorer /> },
           { path: 'anime/:id', element: <MediaPage type="ANIME" /> },
           { path: 'manga/:id', element: <MediaPage type="MANGA" /> },
+          { path: 'jeu/:id', element: <GamePage /> },
+          { path: 'pokemon/:jeu', element: <PokemonGamePage /> },
           { path: 'tops', element: <Tops /> },
           { path: 'liste', element: <Library /> },
           { path: 'duels', element: <Duels /> },
@@ -89,7 +94,9 @@ export default function App() {
   if (state.kind === 'signed-out') return <Connexion backend={state.backend} onSignedIn={refresh} />;
   return (
     <SessionProvider session={state.session}>
-      <RouterProvider router={router} />
+      <UniverseProvider>
+        <RouterProvider router={router} />
+      </UniverseProvider>
     </SessionProvider>
   );
 }

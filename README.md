@@ -1,6 +1,14 @@
 # Règle des persos
 
-Application web pour la famille, sur téléphone et ordinateur :
+Application web pour la famille, sur téléphone et ordinateur, en **trois sujets** au choix (un bouton sur l'accueil et dans le menu change toute l'application) :
+
+- **Anime & manga** (AniList) : tout ce qui suit ;
+- **Jeux vidéo** (IGDB) : les personnages de chaque jeu se réservent comme ceux d'un anime (top 1, 3 ou 5, un seul propriétaire par personnage), avec défilé, tournoi, Top 10 jeux et liste des jeux joués ;
+- **Pokémon** (PokéAPI) : dans chaque jeu Pokémon (Rouge et Bleu… Écarlate et Violet, Légendes Z-A), chacun compose son **équipe de 6**, plus **un légendaire** et **un fabuleux** ; un Pokémon n'a qu'un dresseur par jeu. Défilé jeu après jeu, Top 10 Pokémon (tournoi), Top 10 jeux Pokémon, liste des jeux faits.
+
+Les profils se lisent par sujet. Les duels se jouent dans un sujet (un Pokémon contre un Pokémon, un personnage de jeu contre un personnage de jeu).
+
+En détail :
 
 - **Top personnages par anime** : chacun choisit son top 1, 3 ou 5 des personnages d'un anime. **Un personnage n'appartient qu'à une seule personne** : une fois choisi, personne d'autre ne peut le prendre.
 - **Anime complet** : les saisons, films et suites d'un même anime sont réunis (L'Attaque des Titans = 6 saisons), avec **tous** leurs personnages fusionnés, sans doublon, du plus important au moins connu. La page d'une saison 2 renvoie à l'anime complet.
@@ -20,7 +28,7 @@ Application web pour la famille, sur téléphone et ordinateur :
   - **bannière**, visible par la famille : bannière officielle ou scène d'épisode d'un anime de ses personnages, bannière d'un anime cherché, ou image d'un personnage ;
   - **icônes du menu** remplacées par ses personnages.
 
-Les anime, manga, personnages et images viennent de l'[API publique d'AniList](https://docs.anilist.co/) (gratuite, sans clé, usage non commercial). Les contenus réservés aux adultes sont exclus.
+Les anime, manga, personnages et images viennent de l'[API publique d'AniList](https://docs.anilist.co/) (gratuite, sans clé, usage non commercial). Les contenus réservés aux adultes sont exclus. Les jeux vidéo viennent d'[IGDB](https://www.igdb.com) (gratuit pour un usage non commercial, par un relais Supabase qui garde la clé : voir le guide), les Pokémon de [PokéAPI](https://pokeapi.co) (gratuit, sans clé ; données gardées dans `src/pokemon/data.json`, régénérées par `node scripts/pokeapi.mjs`).
 
 **En français** : l'interface est entièrement en français. AniList ne donne que l'anglais et le japonais ; l'application ajoute le **titre français** quand il existe (Wikidata : *Le Voyage de Chihiro*, *L'Attaque des Titans*…) et une **présentation en français** tirée de Wikipédia pour les œuvres connues. Sinon, le résumé anglais d'AniList reste disponible, avec un bouton « Traduire avec Google Traduction ». Les noms des personnages restent ceux d'AniList (noms propres).
 
@@ -55,6 +63,9 @@ npm run dev          # http://localhost:5173/ (mode démo sans .env.local)
 ```text
 supabase/schema.sql   tables, règles du jeu (fonctions), sécurité RLS
 src/anilist/          client AniList (GraphQL, cache, file d'attente) et conversion des données
+src/jeux/             jeux vidéo (IGDB, par le relais supabase/functions/jeux)
+src/pokemon/          données PokéAPI (espèces, jeux, Pokédex) ; scripts/pokeapi.mjs les régénère
+supabase/functions/   relais IGDB (fonction Supabase « jeux »)
 src/backend/          Backend (interface), SupabaseBackend, DemoBackend, session
 src/domain/           règles partagées, roue des jeux, genres
 src/screens/          un fichier par écran

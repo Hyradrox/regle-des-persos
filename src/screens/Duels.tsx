@@ -6,6 +6,8 @@ import { duelActions, duelStatusLabel, isActive } from '../domain/rules';
 import type { Duel, Member } from '../types';
 import { Avatar, EmptyState, ErrorBox, Loading, MemberName, PageHeader } from '../ui/components/basics';
 import { useData } from '../ui/useData';
+import { universeOf } from '../domain/universe';
+import { useUniverse } from '../ui/universe';
 
 export function DuelCard({ duel, memberById }: { duel: Duel; memberById: Map<string, Member> }) {
   const a = memberById.get(duel.challengerId);
@@ -52,6 +54,7 @@ export function duelRecord(duels: Duel[], memberId: string): { wins: number; los
 
 export default function Duels() {
   const { backend, me, members, memberById } = useSession();
+  const { universe } = useUniverse();
   const data = useData(() => backend.listDuels(), [backend], { poll: 15_000 });
 
   const header = (
@@ -75,8 +78,10 @@ export default function Duels() {
       <Loading />
     </>
   );
-  const duels = data.data;
-  const mineActive = duels.filter((d) => isActive(d) && (d.challengerId === me.id || d.opponentId === me.id));
+  // Mes duels en cours : tous sujets (ils attendent une action) ; le reste : le sujet choisi.
+  const all = data.data;
+  const duels = all.filter((d) => universeOf(d.challengerCharacter.id) === universe);
+  const mineActive = all.filter((d) => isActive(d) && (d.challengerId === me.id || d.opponentId === me.id));
   const todo = mineActive.filter((d) => duelActions(d, me.id).some((a) => a !== 'annuler'));
   const waiting = mineActive.filter((d) => !todo.includes(d));
   const othersActive = duels.filter((d) => isActive(d) && d.challengerId !== me.id && d.opponentId !== me.id);

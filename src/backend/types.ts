@@ -6,6 +6,8 @@
  * Les règles (personnage unique, duels) sont appliquées par la base en ligne, et reproduites en démo.
  */
 import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, LibraryStatus, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { JeuxRequest } from '../../supabase/functions/jeux';
+import type { Universe } from '../domain/universe';
 
 export interface LibraryInput extends MediaRef {
   status: LibraryStatus;
@@ -43,7 +45,11 @@ export interface Backend {
 
   // Top 10 personnages de tous les temps (tournoi), parmi ses propres personnages
   topCharactersOf(userId: string): Promise<TopCharacter[]>;
-  setTopCharacters(characterIds: number[]): Promise<void>;
+  /** Jeux vidéo : demande au relais IGDB (fonction Supabase « jeux »). */
+  jeux(request: JeuxRequest): Promise<unknown>;
+
+  /** Top 10 de tous les temps d'un sujet (les autres sujets ne changent pas). */
+  setTopCharacters(characterIds: number[], universe?: Universe): Promise<void>;
 
   // Listes Top 10
   rankingsOf(userId: string): Promise<Partial<Record<RankingKey, RankingEntry[]>>>;

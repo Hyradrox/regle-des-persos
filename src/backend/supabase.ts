@@ -9,6 +9,8 @@ import { GameError, ERROR_MESSAGES, memberColor } from '../domain/rules';
 import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { Backend, LibraryInput } from './types';
 import { emitChange } from './events';
+import type { JeuxRequest } from '../../supabase/functions/jeux';
+import type { Universe } from '../domain/universe';
 
 type Row = Record<string, unknown>;
 type Query = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
@@ -241,8 +243,22 @@ export class SupabaseBackend implements Backend {
     return rows.map((r) => ({ rank: num(r.rank), characterId: num(r.character_id), characterName: str(r.character_name), characterImage: str(r.character_image), animeTitle: str(r.anime_title) }));
   }
 
-  async setTopCharacters(characterIds: number[]): Promise<void> {
-    await this.rpc('set_top_characters', { p_ids: characterIds });
+  async setTopCharacters(characterIds: number[], universe: Universe = 'anime'): Promise<void> {
+    // Anime : sans p_universe, pour rester compatible avec une base pas encore mise à jour.
+    await this.rpc('set_top_characters', universe === 'anime' ? { p_ids: characterIds } : { p_ids: characterIds, p_universe: universe });
+  }
+
+  // ---------- jeux vidéo (relais IGDB) ----------
+
+  async jeux(request: JeuxRequest): Promise<unknown> {
+    const { data, error } = await this.client.functions.invoke('jeux', { body: request });
+    if (!error) return data;
+    const status = (error as { context?: { status?: number } }).context?.status;
+    if (status === 401) throw new GameError('non_connecte');
+    // Fonction absente (404) ou clé IGDB pas encore renseignée (503).
+    if (status === 404 || status === 503) throw new GameError('jeux_a_installer');
+    if (status === undefined) throw new GameError('jeux_injoignable');
+    throw new GameError('jeux_igdb');
   }
 
   // ---------- listes Top 10 ----------

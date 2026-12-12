@@ -1,0 +1,137 @@
+/** Les trois sujets : anime et manga, jeux vidéo (IGDB simulé), Pokémon (données PokéAPI). */
+import { expect, test } from '@playwright/test';
+import { chooseUniverse, expectAccessible, open, start, switchTo } from './helpers';
+
+test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d’un jeu se réservent comme ceux d’un anime', async ({ page }) => {
+  await start(page, 'Alex');
+  await chooseUniverse(page, 'Jeux vidéo');
+  await expect(page.locator('.hero')).toContainText('Jeux vidéo');
+  await expect(page.getByPlaceholder(/Chercher un jeu/)).toBeVisible();
+  await open(page, '/explorer');
+  await expect(page.locator('.media-card', { hasText: 'Super Mario 64' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('link', { name: /The Legend of Zelda/ }).click();
+  await expect(page.locator('main h1')).toHaveText('The Legend of Zelda: Breath of the Wild');
+  await expect(page.getByText('Par Nintendo')).toBeVisible();
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Link' }).click();
+  await expect(page.getByText('Link est à vous !')).toBeVisible();
+  await expectAccessible(page);
+
+  await open(page, '/tops');
+  await expect(page.locator('.anime-top', { hasText: 'Zelda' })).toContainText('Link');
+  // Les tops d'anime ne mélangent pas les jeux.
+  await chooseUniverse(page, 'Anime & manga');
+  await open(page, '/tops');
+  await expect(page.locator('.anime-top', { hasText: 'Zelda' })).toHaveCount(0);
+
+  // Pour Sam, Link est pris.
+  await switchTo(page, 'Sam');
+  await open(page, '/jeu/7346');
+  await expect(page.locator('.char-card', { hasText: 'Link' })).toContainText('Pris par Alex');
+});
+
+test('Pokémon : une équipe de 6, un légendaire, un fabuleux ; un Pokémon a un seul dresseur par jeu', async ({ page }) => {
+  await start(page, 'Robin');
+  await chooseUniverse(page, 'Pokémon');
+  await open(page, '/explorer');
+  await expect(page.getByRole('heading', { name: '1ʳᵉ génération' })).toBeVisible();
+  await page.getByRole('link', { name: 'Pokémon Rouge et Bleu' }).click();
+  await expect(page.locator('main h1')).toHaveText('Pokémon Rouge et Bleu');
+  const grid = page.locator('.poke-grid');
+  // La recherche (sans accents) trouve aussi les Pokémon au-delà des 120 premiers affichés.
+  const search = page.getByLabel('Chercher (nom ou numéro)');
+  for (const name of ['Bulbizarre', 'Salamèche', 'Carapuce', 'Pikachu', 'Évoli', 'Ronflex']) {
+    await search.fill(name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+    await grid.getByRole('button', { name: new RegExp(`^${name} n°`) }).click();
+    await expect(page.getByText(`${name} rejoint votre équipe !`)).toBeVisible();
+  }
+  await expect(page.locator('.team-slot').nth(5)).toContainText('Ronflex');
+  // Équipe complète : plus de Pokémon « normal ».
+  await search.fill('');
+  await expect(grid.getByRole('button', { name: /^Rattata n°/ })).toBeDisabled();
+  await page.getByRole('button', { name: /^Légendaires/ }).click();
+  await grid.getByRole('button', { name: /^Mewtwo n°/ }).click();
+  await expect(page.getByText('Mewtwo est votre légendaire !')).toBeVisible();
+  await page.getByRole('button', { name: /^Fabuleux/ }).click();
+  await grid.getByRole('button', { name: /^Mew n°/ }).click();
+  await expect(page.locator('.team-slot-special').nth(1)).toContainText('Mew');
+  await expectAccessible(page);
+
+  // Sam : Pikachu est pris dans Rouge et Bleu, mais libre dans Jaune.
+  await switchTo(page, 'Sam');
+  await open(page, '/pokemon/1');
+  const pika = page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ });
+  await expect(pika).toBeDisabled();
+  await expect(pika).toContainText('À Robin');
+  await open(page, '/pokemon/2');
+  await page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
+  await expect(page.getByText('Pikachu rejoint votre équipe !')).toBeVisible();
+
+  // La page de Robin, sujet Pokémon : son équipe.
+  await open(page, '/membre/demo-0004-robin');
+  const team = page.locator('.anime-top', { hasText: 'Pokémon Rouge et Bleu' });
+  await expect(team).toContainText('6/6 + L + F');
+  await expect(team).toContainText('Mewtwo');
+  // Même page, sujet anime : rien de Pokémon.
+  await page.getByRole('group', { name: 'Sujet affiché' }).getByRole('button', { name: 'Anime & manga' }).click();
+  await expect(page.locator('.anime-top', { hasText: 'Pokémon' })).toHaveCount(0);
+});
+
+test('défilé : jeux vidéo (seulement ceux avec des personnages), puis Pokémon jeu après jeu', async ({ page }) => {
+  await start(page, 'Charlie');
+  await chooseUniverse(page, 'Jeux vidéo');
+  await open(page, '/defile');
+  const stage = page.locator('.stage');
+  const title = stage.getByRole('heading', { level: 2 });
+  await expect(title).toHaveText('The Legend of Zelda: Breath of the Wild');
+  await page.locator('label[for="defile-1"]').click();
+  await stage.getByRole('button', { name: /Link/ }).click();
+  await expect(title).toHaveText('Super Mario 64'); // Tetris n'a aucun personnage : il ne passe pas
+  await page.getByRole('button', { name: 'Passer ce jeu' }).click();
+  await expect(page.getByText('Plus aucun jeu dans cette liste.')).toBeVisible();
+
+  await chooseUniverse(page, 'Pokémon');
+  await open(page, '/defile');
+  await expect(title).toHaveText('Pokémon Rouge et Bleu');
+  await stage.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
+  await expect(page.getByText('Pikachu rejoint votre équipe !')).toBeVisible();
+  await expect(title).toHaveText('Pokémon Rouge et Bleu'); // on reste sur le jeu pour finir l'équipe
+  await page.getByRole('button', { name: 'Jeu suivant' }).click();
+  await expect(title).toHaveText('Pokémon Jaune');
+  await expectAccessible(page);
+});
+
+test('tournoi et duels par sujet : Top 10 Pokémon à part ; on ne mise qu’un Pokémon contre un Pokémon', async ({ page }) => {
+  await start(page, 'Sam');
+  // Sam a un personnage d'anime et deux Pokémon.
+  await open(page, '/anime/813');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Gokuu Son' }).click();
+  await expect(page.getByText('Gokuu Son est à vous !')).toBeVisible();
+  await chooseUniverse(page, 'Pokémon');
+  await open(page, '/pokemon/1');
+  for (const name of ['Salamèche', 'Carapuce']) {
+    await page.locator('.poke-grid').getByRole('button', { name: new RegExp(`^${name} n°`) }).click();
+    await expect(page.getByText(`${name} rejoint votre équipe !`)).toBeVisible();
+  }
+
+  await open(page, '/tournoi');
+  await expect(page.getByText(/Vous avez 2 Pokémon/)).toBeVisible();
+  await page.getByRole('button', { name: 'Commencer le tournoi' }).click();
+  await page.locator('.fighter').first().click();
+  await expect(page.getByRole('heading', { name: /Mon Top 2 de tous les temps/ })).toBeVisible();
+  await open(page, '/tops');
+  await expect(page.getByRole('region', { name: 'Mon Top 10 Pokémon de tous les temps' }).locator('.top-chars li')).toHaveCount(2);
+
+  // Un défi Pokémon ne propose que des Pokémon (pas Gokuu).
+  await switchTo(page, 'Alex');
+  await open(page, '/pokemon/1');
+  await page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
+  await expect(page.getByText('Pikachu rejoint votre équipe !')).toBeVisible();
+  await page.locator('.poke-grid li', { hasText: 'Salamèche' }).getByRole('link', { name: /Défier/ }).click();
+  await expect(page.locator('main h1')).toHaveText('Lancer un défi');
+  await expect(page.getByRole('group', { name: '2. Le Pokémon que vous misez' })).toContainText('Pikachu');
+  await expect(page.getByRole('group', { name: /3\. Le Pokémon de Sam/ })).toContainText('Salamèche');
+  await expect(page.getByRole('group', { name: /3\. Le Pokémon de Sam/ })).not.toContainText('Gokuu');
+});

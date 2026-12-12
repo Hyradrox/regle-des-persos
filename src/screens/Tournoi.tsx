@@ -2,7 +2,8 @@
  * Tournoi : vos personnages s'affrontent deux par deux, vous choisissez à chaque fois votre préféré.
  * Le tableau désigne votre n°1, puis les places suivantes, jusqu'à votre Top 10 de tous les temps,
  * enregistré dans votre profil (visible par la famille). La partie en cours est gardée sur
- * l'appareil : on peut s'arrêter et reprendre.
+ * l'appareil : on peut s'arrêter et reprendre. Un tournoi (et un Top 10) par sujet : anime et manga,
+ * jeux vidéo, Pokémon.
  */
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -11,13 +12,16 @@ import { answer, estimatedMatches, nextStep, sameParticipants, startTournament, 
 import type { Claim, TopCharacter } from '../types';
 import { EmptyState, ErrorBox, Loading, PageHeader } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
+import { universeInfo, universeOf, type Universe } from '../domain/universe';
 import { useData } from '../ui/useData';
+import { useUniverse } from '../ui/universe';
 
-const key = (userId: string) => `regle-des-persos:tournoi:${userId}`;
+/** Partie en cours, par membre et par sujet (anime : l'ancienne clé, pour reprendre une partie). */
+const key = (userId: string, universe: Universe) => `regle-des-persos:tournoi:${userId}${universe === 'anime' ? '' : `:${universe}`}`;
 
-function load(userId: string): TournamentState | null {
+function load(userId: string, universe: Universe): TournamentState | null {
   try {
-    const raw = localStorage.getItem(key(userId));
+    const raw = localStorage.getItem(key(userId, universe));
     const s = raw ? (JSON.parse(raw) as TournamentState) : null;
     return s && Array.isArray(s.ids) && s.answers && Array.isArray(s.history) ? s : null;
   } catch {
@@ -25,10 +29,10 @@ function load(userId: string): TournamentState | null {
   }
 }
 
-function persist(userId: string, s: TournamentState | null): void {
+function persist(userId: string, universe: Universe, s: TournamentState | null): void {
   try {
-    if (s) localStorage.setItem(key(userId), JSON.stringify(s));
-    else localStorage.removeItem(key(userId));
+    if (s) localStorage.setItem(key(userId, universe), JSON.stringify(s));
+    else localStorage.removeItem(key(userId, universe));
   } catch {
     /* stockage indisponible : le tournoi ne pourra pas être repris plus tard */
   }
@@ -66,30 +70,39 @@ function Fighter({ claim, onPick, disabled }: { claim: Claim; onPick: () => void
 }
 
 export default function Tournoi() {
+  const { universe } = useUniverse();
+  return <SubjectTournament key={universe} universe={universe} />;
+}
+
+function SubjectTournament({ universe }: { universe: Universe }) {
   const { backend, me } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
-  const [state, setState] = useState<TournamentState | null>(() => load(me.id));
+  const what = universeInfo(universe).characters;
+  const [state, setState] = useState<TournamentState | null>(() => load(me.id, universe));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
   const data = useData(
     async () => {
-      const [claims, saved] = await Promise.all([backend.claimsOf(me.id), backend.topCharactersOf(me.id).catch(() => [] as TopCharacter[])]);
+      const [all, top] = await Promise.all([backend.claimsOf(me.id), backend.topCharactersOf(me.id).catch(() => [] as TopCharacter[])]);
+      // Seulement les personnages (ou Pokémon) du sujet choisi.
+      const claims = all.filter((c) => universeOf(c.characterId) === universe);
+      const saved = top.filter((e) => universeOf(e.characterId) === universe).sort((a, b) => a.rank - b.rank);
       return { claims, saved };
     },
-    [backend, me.id],
+    [backend, me.id, universe],
   );
 
   const update = (s: TournamentState | null) => {
     setState(s);
-    persist(me.id, s);
+    persist(me.id, universe, s);
   };
 
   const save = async (ranking: number[]) => {
     setSaving(true);
     setSaveError(null);
     try {
-      await backend.setTopCharacters(ranking);
+      await backend.setTopCharacters(ranking, universe);
       toast('Votre Top 10 de tous les temps est enregistré !');
     } catch (e) {
       setSaveError(e);
@@ -98,7 +111,7 @@ export default function Tournoi() {
     }
   };
 
-  const header = <PageHeader title="Tournoi" subtitle={state ? undefined : 'Vos personnages s’affrontent deux par deux : choisissez à chaque fois votre préféré. À la fin, votre Top 10 de tous les temps.'} />;
+  const header = <PageHeader title="Tournoi" subtitle={state ? undefined : `Vos ${what} s’affrontent deux par deux : choisissez à chaque fois votre préféré. À la fin, votre Top 10 de tous les temps.`} />;
   if (data.error) return (
     <>
       {header}
@@ -131,20 +144,20 @@ export default function Tournoi() {
         {ids.length >= 2 ? (
           <div className="card stack">
             <p>
-              Vous avez <strong>{ids.length} personnages</strong>. Le tournoi demande environ <strong>{estimatedMatches(ids.length)} duels</strong> au plus ; vous pouvez vous arrêter et reprendre plus tard.
+              Vous avez <strong>{ids.length} {what}</strong>. Le tournoi demande environ <strong>{estimatedMatches(ids.length)} duels</strong> au plus ; vous pouvez vous arrêter et reprendre plus tard.
             </p>
-            {ids.length < TOP_SIZE ? <p className="small muted">Avec moins de 10 personnages, votre top en contiendra {ids.length}. Le défilé permet d’en choisir d’autres.</p> : null}
+            {ids.length < TOP_SIZE ? <p className="small muted">Avec moins de 10 {what}, votre top en contiendra {ids.length}. Le défilé permet d’en choisir d’autres.</p> : null}
             <div className="button-row">
               <button type="button" className="btn btn-primary" onClick={() => update(startTournament(ids))}>
                 {saved.length ? 'Refaire le tournoi' : 'Commencer le tournoi'}
               </button>
               <Link className="btn btn-secondary" to="/defile">
-                Choisir d’autres personnages
+                Choisir d’autres {what}
               </Link>
             </div>
           </div>
         ) : (
-          <EmptyState action={<Link className="btn btn-primary" to="/defile">Lancer le défilé</Link>}>Il faut au moins 2 personnages pour un tournoi. Choisissez-en dans le défilé !</EmptyState>
+          <EmptyState action={<Link className="btn btn-primary" to="/defile">Lancer le défilé</Link>}>Il faut au moins 2 {what} pour un tournoi. Choisissez-en dans le défilé !</EmptyState>
         )}
       </>
     );
@@ -156,10 +169,10 @@ export default function Tournoi() {
       <>
         {header}
         <div className="notice stack">
-          <p>Vos personnages ont changé depuis le début de ce tournoi (nouveaux choix ou duels). Recommencez pour qu’ils y soient tous.</p>
+          <p>Vos {what} ont changé depuis le début de ce tournoi (nouveaux choix ou duels). Recommencez pour qu’ils y soient tous.</p>
           <div className="button-row">
             <button type="button" className="btn btn-primary" disabled={ids.length < 2} onClick={() => update(startTournament(ids))}>
-              Recommencer avec mes {ids.length} personnages
+              Recommencer avec mes {ids.length} {what}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => update(null)}>
               Abandonner

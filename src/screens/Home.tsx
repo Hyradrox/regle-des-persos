@@ -1,4 +1,7 @@
-/** Accueil : ce qui attend une action, ses chiffres, l'activité de la famille. */
+/**
+ * Accueil : le choix du sujet (anime et manga, jeux vidéo, Pokémon), ce qui attend une action, ses
+ * chiffres et l'activité de la famille dans ce sujet.
+ */
 import { Link, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { useSession } from '../backend/context';
@@ -6,12 +9,42 @@ import { gameById } from '../domain/games';
 import { duelActions } from '../domain/rules';
 import type { Claim, Duel } from '../types';
 import { Avatar, ErrorBox, MemberName, PageHeader, plural, SkeletonGrid, useDocumentTitle } from '../ui/components/basics';
+import { universeInfo, universeOf, universeTypes, workPath } from '../domain/universe';
 import { useData } from '../ui/useData';
+import { UniverseSwitch, useUniverse } from '../ui/universe';
+
+/** Textes de l'accueil propres à chaque sujet. */
+const TEXTS = {
+  anime: {
+    sub: 'Choisissez vos persos avant les autres, classez vos œuvres et défiez la famille.',
+    search: 'Chercher un anime (ex. One Piece, Naruto…)',
+    defile: 'Les anime passent : choisissez vos persos',
+    tournoi: 'Votre Top 10 de tous les temps',
+    done: ['vu ou lu', 'vus ou lus'],
+  },
+  jeux: {
+    sub: 'Réservez les personnages de vos jeux avant les autres, classez vos jeux et défiez la famille.',
+    search: 'Chercher un jeu (ex. Zelda, Mario…)',
+    defile: 'Les jeux passent : choisissez vos persos',
+    tournoi: 'Vos personnages de jeux s’affrontent',
+    done: ['jeu fini', 'jeux finis'],
+  },
+  pokemon: {
+    sub: 'Dans chaque jeu Pokémon, composez votre équipe de 6, plus un légendaire et un fabuleux, avant les autres.',
+    search: 'Chercher un jeu Pokémon (ex. Rouge, Écarlate…)',
+    defile: 'Jeu après jeu : composez vos équipes',
+    tournoi: 'Votre Top 10 Pokémon de tous les temps',
+    done: ['jeu fini', 'jeux finis'],
+  },
+} as const;
 
 type Activity = { at: string; kind: 'claim'; claim: Claim } | { at: string; kind: 'duel'; duel: Duel };
 
 export default function Home() {
   const { backend, me, self, memberById } = useSession();
+  const { universe } = useUniverse();
+  const info = universeInfo(universe);
+  const text = TEXTS[universe];
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   useDocumentTitle(`Bonjour ${self?.displayName ?? ''}`.trim());
@@ -37,21 +70,27 @@ export default function Home() {
       <SkeletonGrid count={4} />
     </>
   );
-  const { duels, mine, recent, library } = data.data;
+  // Tout est montré pour le sujet choisi, sauf les duels qui attendent une action (tous sujets).
+  const { duels, recent } = data.data;
+  const mine = data.data.mine.filter((c) => universeOf(c.animeId) === universe);
+  const types = universeTypes(universe);
+  const library = data.data.library.filter((e) => types.includes(e.type));
+  const subjectDuels = duels.filter((d) => universeOf(d.challengerCharacter.id) === universe);
   const todo = duels.filter((d) => duelActions(d, me.id).length > 0 && !(d.status === 'propose' && d.challengerId === me.id));
   const waiting = duels.filter((d) => d.challengerId === me.id && d.status === 'propose');
   const activity: Activity[] = [
-    ...recent.map((c) => ({ at: c.acquiredAt, kind: 'claim' as const, claim: c })),
-    ...duels.filter((d) => d.status === 'termine').slice(0, 8).map((d) => ({ at: d.updatedAt, kind: 'duel' as const, duel: d })),
+    ...recent.filter((c) => universeOf(c.animeId) === universe).map((c) => ({ at: c.acquiredAt, kind: 'claim' as const, claim: c })),
+    ...subjectDuels.filter((d) => d.status === 'termine').slice(0, 8).map((d) => ({ at: d.updatedAt, kind: 'duel' as const, duel: d })),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 12);
 
   const seen = library.filter((e) => e.status === 'termine').length;
-  const wins = duels.filter((d) => d.status === 'termine' && d.winnerId === me.id).length;
+  const wins = subjectDuels.filter((d) => d.status === 'termine' && d.winnerId === me.id).length;
 
   return (
     <>
+      <UniverseSwitch label="Sujet de l’application" />
       <section className={`hero${self?.banner ? ' hero-has-banner' : ''}`} aria-labelledby="hero-title">
         {self?.banner ? (
           <div className="hero-banner" aria-hidden="true">
@@ -61,22 +100,24 @@ export default function Home() {
         <div className="hero-top">
           <Avatar member={self} size={56} />
           <div>
-            <p className="eyebrow">Règle des persos</p>
+            <p className="eyebrow">
+              Règle des persos · <span aria-hidden="true">{info.emoji}</span> {info.label}
+            </p>
             <h1 id="hero-title" tabIndex={-1}>
               Bonjour {self?.displayName ?? ''}
             </h1>
           </div>
         </div>
-        <p className="hero-sub">Choisissez vos persos avant les autres, classez vos œuvres et défiez la famille.</p>
+        <p className="hero-sub">{text.sub}</p>
         <ul className="hero-stats" aria-label="Mes chiffres">
           <li>
             <Link to="/tops">
-              <strong>{mine.length}</strong> perso{mine.length > 1 ? 's' : ''}
+              <strong>{mine.length}</strong> {universe === 'pokemon' ? 'Pokémon' : `perso${mine.length > 1 ? 's' : ''}`}
             </Link>
           </li>
           <li>
             <Link to="/liste">
-              <strong>{seen}</strong> vu{seen > 1 ? 's' : ''} ou lu{seen > 1 ? 's' : ''}
+              <strong>{seen}</strong> {seen > 1 ? text.done[1] : text.done[0]}
             </Link>
           </li>
           <li>
@@ -95,9 +136,9 @@ export default function Home() {
         }}
       >
         <label htmlFor="home-search" className="sr-only">
-          Chercher un anime
+          {text.search}
         </label>
-        <input id="home-search" type="search" placeholder="Chercher un anime (ex. One Piece, Naruto…)" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} />
+        <input id="home-search" type="search" placeholder={text.search} value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} />
         <button type="submit" className="btn btn-primary">
           Chercher
         </button>
@@ -114,7 +155,7 @@ export default function Home() {
           )}
           <span>
             <strong>Défilé</strong>
-            <span className="small">Les anime passent : choisissez vos persos</span>
+            <span className="small">{text.defile}</span>
           </span>
         </Link>
         <Link className="play-btn" to="/tournoi">
@@ -127,7 +168,7 @@ export default function Home() {
           )}
           <span>
             <strong>Tournoi</strong>
-            <span className="small">Votre Top 10 de tous les temps</span>
+            <span className="small">{text.tournoi}</span>
           </span>
         </Link>
       </div>
@@ -162,14 +203,20 @@ export default function Home() {
             Pour commencer
           </h2>
           <ol className="steps">
-            <li>
-              Lancez le <Link to="/defile">défilé</Link> (ou <Link to="/explorer">cherchez un anime</Link>) et choisissez votre top 1, 3 ou 5 : ces personnages deviennent à vous, personne d’autre ne peut les prendre.
-            </li>
+            {universe === 'pokemon' ? (
+              <li>
+                Choisissez un <Link to="/explorer">jeu Pokémon</Link> (ou lancez le <Link to="/defile">défilé</Link>) et composez votre équipe : 6 Pokémon, un légendaire et un fabuleux. Dans ce jeu, personne d’autre ne peut les prendre.
+              </li>
+            ) : (
+              <li>
+                Lancez le <Link to="/defile">défilé</Link> (ou <Link to="/explorer">cherchez {universe === 'jeux' ? 'un jeu' : 'un anime'}</Link>) et choisissez votre top 1, 3 ou 5 : ces personnages deviennent à vous, personne d’autre ne peut les prendre.
+              </li>
+            )}
             <li>
               Ensuite, le <Link to="/tournoi">tournoi</Link> les fait s’affronter pour former votre Top 10 de tous les temps.
             </li>
             <li>
-              Remplissez vos <Link to="/tops?onglet=top10">tops 10</Link> et <Link to="/liste">votre liste</Link> de ce que vous avez vu ou lu.
+              Remplissez vos <Link to="/tops?onglet=top10">tops 10</Link> et <Link to="/liste">votre liste</Link> de ce que vous avez {universe === 'anime' ? 'vu ou lu' : 'joué'}.
             </li>
             <li>
               Un personnage vous plaît mais il est déjà pris ? <Link to="/duels/nouveau">Lancez un duel</Link> !
@@ -188,7 +235,7 @@ export default function Home() {
                   <img src={a.claim.characterImage} alt="" width={40} height={56} loading="lazy" />
                   <span>
                     <MemberName member={memberById.get(a.claim.ownerId)} /> {a.claim.acquiredVia === 'duel' ? 'a gagné' : 'a choisi'} <strong>{a.claim.characterName}</strong> (
-                    <Link to={`/anime/${a.claim.animeId}`}>{a.claim.animeTitle}</Link>)
+                    <Link to={workPath(a.claim.animeId)}>{a.claim.animeTitle}</Link>)
                   </span>
                 </li>
               ) : (
@@ -205,7 +252,7 @@ export default function Home() {
             )}
           </ul>
         ) : (
-          <p className="muted">Rien pour l’instant. Soyez le premier à choisir un personnage !</p>
+          <p className="muted">Rien pour l’instant dans ce sujet. Soyez le premier à choisir {universe === 'pokemon' ? 'un Pokémon' : 'un personnage'} !</p>
         )}
       </section>
     </>

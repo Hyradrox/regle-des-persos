@@ -63,11 +63,29 @@ Chaque compte reçoit automatiquement un profil, avec pour pseudo le début de l
 
 Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** demande l'adresse et le mot de passe : le mode démo a disparu. Sur téléphone, le navigateur propose d'**installer** l'application sur l'écran d'accueil.
 
+## Étape 7 (facultative) : activer les jeux vidéo
+
+Les sujets **Anime & manga** et **Pokémon** marchent tout de suite. Les **jeux vidéo** viennent d'IGDB (la base de jeux de Twitch), gratuite pour un usage non commercial, mais qui demande une clé et refuse les appels directs d'un navigateur. Un petit relais sur Supabase (une « Edge Function », gratuite) garde la clé et fait les appels. Comptez 15 minutes.
+
+1. **Compte Twitch** : créez un compte sur [twitch.tv](https://www.twitch.tv) (gratuit) et activez la **double authentification** (Paramètres › Sécurité et confidentialité) : Twitch l'exige pour les développeurs.
+2. **Application Twitch** : sur [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), **Enregistrer votre application** :
+   - Nom : `Regle des persos` (un nom libre) ;
+   - URL de redirection OAuth : `http://localhost` (IGDB ne s'en sert pas) ;
+   - Catégorie : **Website Integration** ; Type de client : **Confidentiel** ;
+   - **Créer**, puis **Gérer** : notez l'**ID client**, cliquez sur **Nouveau secret** et notez le **secret client**. Ne le collez jamais dans le site ni dans le dépôt.
+3. **Fonction Supabase** : dans votre projet Supabase, menu **Edge Functions** › **Deploy a new function** › **Via Editor**. Nom : `jeux` (exactement). Remplacez le contenu par celui du fichier [`supabase/functions/jeux/index.ts`](../supabase/functions/jeux/index.ts), puis **Deploy**. Laissez l'option de vérification du jeton (*Verify JWT*) activée : seuls les membres connectés peuvent s'en servir.
+4. **Secrets** : **Edge Functions** › **Secrets** (ou *Project Settings › Edge Functions*), ajoutez :
+   - `IGDB_CLIENT_ID` = l'ID client ;
+   - `IGDB_CLIENT_SECRET` = le secret client.
+5. Relancez `supabase/schema.sql` (étape 2) si ce n'est pas déjà fait avec cette version, puis dans l'application : **Jeux vidéo** › **Explorer** : les jeux apparaissent.
+
+Tant que ce n'est pas fait, le sujet Jeux vidéo affiche « Les jeux vidéo ne sont pas encore activés ». Si un jour le secret change (Twitch › Gérer › Nouveau secret), mettez à jour `IGDB_CLIENT_SECRET`.
+
 ---
 
 ## Après une mise à jour de l'application
 
-Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, ou la **personnalisation du profil** : cadrage de l'avatar, bannière, menu, thème et son fond), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, ou les **jeux vidéo et Pokémon**), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
 
 ## Au quotidien
 
@@ -112,6 +130,9 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | Supabase : **pause après 7 jours sans activité** | le site n'arrive plus à se connecter. Ouvrez le projet sur supabase.com et cliquez sur **Restore project** : rien n'est perdu. |
 | AniList : 30 à 90 requêtes par minute, **pour toute la connexion Internet de la maison** | l'application garde les réponses en cache et n'envoie qu'une requête à la fois. En cas de dépassement, un message demande d'attendre quelques secondes. |
 | AniList : usage non commercial | c'est le cas d'une application familiale |
+| IGDB (jeux vidéo) : 4 requêtes par seconde, usage non commercial | largement assez ; réponses gardées en cache un jour à une semaine |
+| Supabase Edge Functions : 500 000 appels par mois | largement assez (une page de jeux = un appel, puis cache) |
+| PokéAPI : aucune limite pour les images ; données gardées dans l'application | rien à faire ; pour un nouveau jeu Pokémon : `node scripts/pokeapi.mjs`, puis publier |
 
 ## En cas de problème
 
@@ -122,3 +143,5 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | « Connexion impossible » | Internet, ou projet Supabase en pause : **Restore project** |
 | « Une erreur est survenue » sur une action | relancer `supabase/schema.sql` (étape 2), puis recharger la page |
 | « Trop de recherches d’un coup » | attendre le délai indiqué (limite d'AniList) |
+| « Les jeux vidéo ne sont pas encore activés » | étape 7 : fonction `jeux` déployée sous ce nom exact, secrets `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` renseignés |
+| « IGDB ne répond pas » | secret Twitch périmé ou erroné : *Edge Functions › jeux › Logs*, puis un nouveau secret (étape 7, point 2) |

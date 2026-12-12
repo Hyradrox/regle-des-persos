@@ -3,7 +3,7 @@
  * sont vérifiées par la base (supabase/schema.sql) et par le mode démo. Fonctions pures, testées
  * dans tests/profile.test.ts.
  */
-import { IMAGE_PREFIX } from './rules';
+import { isAllowedImage } from './rules';
 
 /** Point visé dans l'image (en %) et zoom (en %, 100 = image entière). */
 export interface AvatarFrame {
@@ -52,7 +52,7 @@ export function isWideImage(url: string): boolean {
 }
 
 export function validImageUrl(u: unknown): u is string {
-  return typeof u === 'string' && u.startsWith(IMAGE_PREFIX) && u.length <= 500 && !/[\s"'<>]/.test(u);
+  return isAllowedImage(u);
 }
 
 /** Scènes d'épisodes (miniatures fournies à AniList, hébergées par Crunchyroll) : bannière seulement. */

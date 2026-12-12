@@ -4,6 +4,7 @@ import { useSession } from '../backend/context';
 import type { MenuSection } from '../domain/profile';
 import { Avatar, PageHeader } from '../ui/components/basics';
 import { SectionIcon, type IconName } from '../ui/components/Layout';
+import { UniverseSwitch } from '../ui/universe';
 
 const ITEMS: { to: string; label: string; text: string; icon: IconName; section: MenuSection }[] = [
   { to: '/defile', label: 'Défilé', text: 'Les anime passent un par un : choisissez vos persos.', icon: 'defile', section: 'defile' },
@@ -28,6 +29,7 @@ export default function Menu() {
         ) : null}
         <PageHeader title="Menu" />
       </div>
+      <UniverseSwitch label="Sujet de l’application" />
       <ul className="menu-grid">
         {ITEMS.map((it) => (
           <li key={it.to}>

@@ -2906,3 +2906,211 @@ select option {
     max-width: 32rem;
   }
 }
+
+/* ---------- Sujets : anime et manga, jeux vidéo, Pokémon ---------- */
+.universe-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0 0 1rem;
+}
+.universe-btn {
+  flex: 1 1 auto;
+  min-height: 46px;
+  padding: 0.45rem 0.95rem;
+  font: inherit;
+  font-weight: 800;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.universe-btn.on {
+  border-color: transparent;
+  background: var(--grad);
+  color: var(--on-primary);
+  box-shadow: var(--glow);
+}
+.universe-switch-compact .universe-btn {
+  flex: 0 1 auto;
+  min-height: 44px;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.8rem;
+}
+.side-universe {
+  margin: -0.4rem 0 0.8rem;
+}
+.side-universe .universe-switch {
+  flex-direction: column;
+  margin: 0;
+  gap: 0.3rem;
+}
+.side-universe .universe-btn {
+  width: 100%;
+  text-align: left;
+}
+
+/* ---------- Pokémon : équipe et Pokédex ---------- */
+.team-slots {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr));
+  gap: 0.6rem;
+}
+.team-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.6rem 0.4rem;
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.team-slot img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+.team-slot-empty {
+  border-style: dashed;
+  color: var(--muted);
+}
+.team-slot-special {
+  border-color: var(--accent);
+}
+.team-slot-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.team-slot-hole {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--surface) 30%, transparent 31%), var(--primary-soft);
+}
+.team-slot-name {
+  font-weight: 800;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.team-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.15rem;
+}
+.poke-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 104px), 1fr));
+  gap: 0.5rem;
+}
+.poke-grid > li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.poke-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  width: 100%;
+  min-height: 140px;
+  padding: 0.4rem 0.3rem 0.5rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.poke-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+.poke-tile img {
+  width: 72px;
+  height: 72px;
+  image-rendering: pixelated;
+}
+.poke-tile.taken {
+  border-color: var(--member);
+  cursor: not-allowed;
+}
+.poke-tile.mine {
+  background: var(--primary-soft);
+}
+.poke-tile:disabled:not(.taken) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.poke-num {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.poke-name {
+  font-weight: 800;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.poke-state {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.poke-duel {
+  font-size: 0.8rem;
+  text-align: center;
+}
+.poke-row img {
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: var(--surface-2);
+}
+.pokemon-head-img {
+  object-fit: contain;
+  background: var(--surface-2);
+}
+.pokemon-mascots {
+  display: flex;
+  justify-content: center;
+  gap: 0.2rem;
+  flex: none;
+}
+.pokemon-mascots img {
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+}
+.pokemon-stage-hero {
+  align-items: center;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 35%, #120f24), #120f24);
+}
+.pokemon-stage-hero .pokemon-mascots img {
+  width: 96px;
+  height: 96px;
+}
+.pokemon-poster img {
+  object-fit: contain;
+  padding: 0.6rem;
+  background: radial-gradient(circle at 50% 40%, var(--primary-soft), transparent 70%), var(--surface-2);
+}
+@media (max-width: 520px) {
+  .pokemon-mascots img {
+    width: 110px;
+    height: 110px;
+  }
+}

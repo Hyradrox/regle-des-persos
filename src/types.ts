@@ -1,7 +1,11 @@
-/** Modèle de données de l'application. Les identifiants d'œuvres et de personnages sont ceux d'AniList. */
+/**
+ * Modèle de données de l'application. Identifiants d'œuvres et de personnages : ceux d'AniList pour
+ * les anime et manga ; pour les jeux vidéo et Pokémon, rangés par plages (src/domain/universe.ts).
+ */
 import type { AvatarFrame, Banner, MenuImages, ThemeLevel } from './domain/profile';
 
-export type MediaType = 'ANIME' | 'MANGA';
+/** ANIME, MANGA (AniList), JEU (IGDB), POKEJEU (jeu Pokémon, PokéAPI). */
+export type MediaType = 'ANIME' | 'MANGA' | 'JEU' | 'POKEJEU';
 
 /** Œuvre (anime ou manga) telle que gardée dans la base : un instantané suffisant pour l'afficher. */
 export interface MediaRef {
@@ -93,7 +97,8 @@ export interface Claim {
   acquiredAt: string;
 }
 
-export type TopSize = 1 | 3 | 5;
+/** 1, 3 ou 5 (anime, jeux) ; 6 : équipe Pokémon (plus un légendaire et un fabuleux). */
+export type TopSize = 1 | 3 | 5 | 6;
 
 /** Top 10 personnages de tous les temps (résultat du tournoi). */
 export interface TopCharacter {
@@ -113,8 +118,8 @@ export interface AnimeTop {
   size: TopSize;
 }
 
-/** Listes « Top 10 » : anime, manga, tout confondu, ou par genre. */
-export type RankingKey = 'anime' | 'manga' | 'all' | `genre:${string}`;
+/** Listes « Top 10 » : anime, manga, tout confondu, par genre ; jeux vidéo ; jeux Pokémon. */
+export type RankingKey = 'anime' | 'manga' | 'all' | 'jeux' | 'pokemon' | `genre:${string}`;
 
 export interface RankingEntry extends MediaRef {
   rank: number;

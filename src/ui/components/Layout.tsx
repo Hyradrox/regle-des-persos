@@ -6,6 +6,7 @@ import { onAniListWait } from '../../anilist/client';
 import { useSession } from '../../backend/context';
 import { isWideImage, type MenuSection } from '../../domain/profile';
 import { useCharacterTheme } from '../useCharacterTheme';
+import { UniverseSwitch } from '../universe';
 import { Avatar, Loading } from './basics';
 
 const icons = {
@@ -185,6 +186,9 @@ export function Layout() {
             Règle des persos{backend.mode === 'demo' ? <small>Mode démo</small> : null}
           </span>
         </Link>
+        <div className="nav-desktop side-universe">
+          <UniverseSwitch label="Sujet de l’application" compact />
+        </div>
         {NAV.map((item) => (
           <Link key={item.to} to={item.to} className={item.where === 'both' ? undefined : `nav-${item.where}`} aria-current={item.match.test(location.pathname) ? 'page' : undefined}>
             <SectionIcon section={item.section} icon={item.icon} />

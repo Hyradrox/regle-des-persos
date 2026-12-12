@@ -13,10 +13,11 @@ Vite 8, React 19, TypeScript 6 strict, React Router 7 (routage `#/…`, GitHub P
 ## Règles
 
 - **Les règles du jeu vivent dans `supabase/schema.sql`** (fonctions SQL). Toute règle ajoutée ou modifiée l'est aussi dans `src/backend/demo.ts`, avec le même code d'erreur, et dans `tests/contract.test.ts` (la même partie jouée contre les deux).
+- Trois sujets (anime et manga, jeux vidéo, Pokémon) : identifiants rangés par plages (`src/domain/universe.ts`, `universe_of` dans la base) ; toute nouvelle règle vaut pour les trois sujets ou dit lequel. IGDB seulement par le relais `supabase/functions/jeux` (jamais de clé dans le site) ; données Pokémon dans `src/pokemon/data.json` (régénérées par `node scripts/pokeapi.mjs`).
 - Codes d'erreur courts (`deja_pris`…) traduits dans `src/domain/rules.ts` (`ERROR_MESSAGES`).
 - Les écrans passent par l'interface `Backend` (`src/backend/types.ts`), jamais directement par Supabase.
 - Toute modification de la session ou de l'authentification est vérifiée en mode connecté (`e2e/connexion.spec.ts`, Supabase simulé) : le mode démo ne reproduit pas les événements de Supabase.
-- AniList : toujours `isAdult: false`, appels par `src/anilist/client.ts` (cache et file d'attente), images limitées à `https://s4.anilist.co/` (seule exception : les scènes d'épisodes fournies par AniList, hébergées sur `https://img1.ak.crunchyroll.com/`, et seulement pour la bannière du profil), résumés convertis en texte (jamais `dangerouslySetInnerHTML`).
+- AniList : toujours `isAdult: false`, appels par `src/anilist/client.ts` (cache et file d'attente), images limitées à `https://s4.anilist.co/`, `https://images.igdb.com/igdb/image/upload/` (jeux vidéo) et `https://raw.githubusercontent.com/PokeAPI/sprites/` (Pokémon) (exception : les scènes d'épisodes fournies par AniList, hébergées sur `https://img1.ak.crunchyroll.com/`, et seulement pour la bannière du profil), résumés convertis en texte (jamais `dangerouslySetInnerHTML`).
 - Aucune clé secrète dans le dépôt ; seule la clé publique Supabase est fournie au site.
 - Interface en français, vouvoiement, phrases courtes. Un seul `h1` par écran (`PageHeader`). Mobile d'abord, cibles de 44 px.
 - Commits en français, à l'impératif.

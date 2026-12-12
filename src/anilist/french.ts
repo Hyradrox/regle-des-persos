@@ -6,13 +6,14 @@
  *   ou, à défaut, celui de l'œuvre dont elle est tirée (manga d'origine, série, franchise).
  * Gratuit, sans clé. En cas d'échec (service indisponible), on garde simplement l'anglais.
  */
-import type { MediaType } from '../types';
+/** Œuvres d'AniList (les titres français ne concernent que les anime et manga). */
+export type AniListType = 'ANIME' | 'MANGA';
 
 export const WIKIDATA_SPARQL = 'https://query.wikidata.org/sparql';
 export const WIKIPEDIA_FR = 'https://fr.wikipedia.org';
 const CACHE_PREFIX = 'regle-des-persos:fr:v1:';
 const WEEK = 7 * 24 * 3600_000;
-const PROPERTY: Record<MediaType, string> = { ANIME: 'P8729', MANGA: 'P8731' };
+const PROPERTY: Record<AniListType, string> = { ANIME: 'P8729', MANGA: 'P8731' };
 
 export interface FrenchInfo {
   title: string | null;
@@ -80,7 +81,7 @@ export function capitalize(s: string): string {
 }
 
 /** Requête SPARQL : titre français et article Wikipédia (de l'œuvre, sinon de l'œuvre d'origine). */
-export function frenchQuery(type: MediaType, ids: number[]): string {
+export function frenchQuery(type: AniListType, ids: number[]): string {
   const values = ids.map((id) => `"${Math.trunc(id)}"`).join(' ');
   return `SELECT ?al ?fr ?article ?parentArticle WHERE {
   VALUES ?al { ${values} }
@@ -135,7 +136,7 @@ async function getJson(url: string): Promise<unknown> {
 }
 
 /** Informations françaises pour plusieurs œuvres d'un même type, en une requête. Jamais d'erreur. */
-export async function frenchInfos(type: MediaType, ids: number[]): Promise<Map<number, FrenchInfo>> {
+export async function frenchInfos(type: AniListType, ids: number[]): Promise<Map<number, FrenchInfo>> {
   const out = new Map<number, FrenchInfo>();
   const missing: number[] = [];
   for (const id of new Set(ids)) {
@@ -181,11 +182,11 @@ export async function frenchSummary(article: string): Promise<FrenchSummary | nu
 }
 
 /** Remplace les titres par leur version française quand elle existe. */
-export async function withFrenchTitles<T extends { id: number; type: MediaType; title: string }>(items: T[]): Promise<T[]> {
-  const byType = (t: MediaType) => items.filter((i) => i.type === t).map((i) => i.id);
+export async function withFrenchTitles<T extends { id: number; type: string; title: string }>(items: T[]): Promise<T[]> {
+  const byType = (t: AniListType) => items.filter((i) => i.type === t).map((i) => i.id);
   const [anime, manga] = await Promise.all([byType('ANIME').length ? frenchInfos('ANIME', byType('ANIME')) : new Map(), byType('MANGA').length ? frenchInfos('MANGA', byType('MANGA')) : new Map()]);
   return items.map((i) => {
-    const fr = (i.type === 'ANIME' ? anime : manga).get(i.id)?.title;
+    const fr = i.type === 'ANIME' || i.type === 'MANGA' ? (i.type === 'ANIME' ? anime : manga).get(i.id)?.title : undefined;
     return fr ? { ...i, title: fr } : i;
   });
 }

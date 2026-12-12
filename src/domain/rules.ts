@@ -7,15 +7,18 @@ import { GENRE_IDS, genreLabel } from './genres';
 
 export const TOP_SIZES: readonly TopSize[] = [1, 3, 5];
 export const RANKING_SIZE = 10;
-/** Seules les images d'AniList sont acceptées (aussi vérifié par la base). */
-export const IMAGE_PREFIX = 'https://s4.anilist.co/';
+/** Images acceptées : AniList, IGDB, PokéAPI (aussi vérifié par la base : `valid_image`). */
+export const IMAGE_PREFIXES: readonly string[] = ['https://s4.anilist.co/', 'https://images.igdb.com/igdb/image/upload/', 'https://raw.githubusercontent.com/PokeAPI/sprites/'];
+export function isAllowedImage(u: unknown): u is string {
+  return typeof u === 'string' && IMAGE_PREFIXES.some((p) => u.startsWith(p)) && !u.includes('..') && u.length <= 500 && !/[\s"'<>]/.test(u);
+}
 
 /** Codes d'erreur renvoyés par la base (RAISE EXCEPTION) et par le mode démo. */
 export const ERROR_MESSAGES: Record<string, string> = {
   non_connecte: 'Vous n’êtes plus connecté : reconnectez-vous.',
   deja_pris: 'Ce personnage est déjà choisi par quelqu’un. Pour l’avoir, il faut le gagner en duel !',
   deja_a_vous: 'Ce personnage est déjà à vous.',
-  top_absent: 'Choisissez d’abord la taille de votre top pour cet anime (1, 3 ou 5).',
+  top_absent: 'Choisissez d’abord la taille de votre top (1, 3 ou 5).',
   top_plein: 'Votre top est complet : retirez d’abord un personnage.',
   rang_invalide: 'Place invalide dans le top.',
   rang_occupe: 'Cette place est déjà prise dans votre top : libérez-la d’abord.',
@@ -34,6 +37,12 @@ export const ERROR_MESSAGES: Record<string, string> = {
   donnees_invalides: 'Données invalides.',
   profil_invalide: 'Réglage refusé : image ou cadrage invalide.',
   nom_invalide: 'Le pseudo doit faire entre 1 et 30 caractères.',
+  place_pokemon: 'Place réservée : l’équipe compte 6 Pokémon ni légendaires ni fabuleux, plus une place pour un légendaire et une pour un fabuleux.',
+  univers_different: 'On ne mise que des personnages du même sujet (anime contre anime, jeu contre jeu, Pokémon contre Pokémon).',
+  jeux_a_installer: 'Les jeux vidéo ne sont pas encore activés : suivez l’étape « Jeux vidéo » du guide (docs/HEBERGEMENT.md).',
+  jeux_injoignable: 'Le relais des jeux vidéo ne répond pas : vérifiez votre connexion, ou qu’il est bien installé (guide, étape « Jeux vidéo »).',
+  jeux_igdb: 'IGDB (la base des jeux vidéo) ne répond pas pour l’instant. Réessayez dans un moment.',
+  jeux_indisponibles: 'Les jeux vidéo demandent le mode connecté (Supabase) : ils ne sont pas disponibles en démo.',
   base_a_mettre_a_jour: 'La base en ligne doit être mise à jour : relancez supabase/schema.sql dans Supabase (SQL Editor, bouton Run).',
 };
 
@@ -78,13 +87,15 @@ export function shrinkEffect(claims: Pick<Claim, 'characterId' | 'rank' | 'acqui
 // ---------- Listes Top 10 ----------
 
 export function rankingKeyValid(key: string): key is RankingKey {
-  return key === 'anime' || key === 'manga' || key === 'all' || (key.startsWith('genre:') && GENRE_IDS.has(key.slice(6)));
+  return key === 'anime' || key === 'manga' || key === 'all' || key === 'jeux' || key === 'pokemon' || (key.startsWith('genre:') && GENRE_IDS.has(key.slice(6)));
 }
 
 export function rankingLabel(key: RankingKey): string {
   if (key === 'anime') return 'Top 10 anime';
   if (key === 'manga') return 'Top 10 manga';
   if (key === 'all') return 'Top 10 tout confondu';
+  if (key === 'jeux') return 'Top 10 jeux vidéo';
+  if (key === 'pokemon') return 'Top 10 jeux Pokémon';
   return `Top 10 ${genreLabel(key.slice(6))}`;
 }
 
@@ -92,7 +103,19 @@ export function rankingLabel(key: RankingKey): string {
 export function rankingAccepts(key: RankingKey, type: MediaType): boolean {
   if (key === 'anime') return type === 'ANIME';
   if (key === 'manga') return type === 'MANGA';
-  return true;
+  if (key === 'jeux') return type === 'JEU';
+  if (key === 'pokemon') return type === 'POKEJEU';
+  return type === 'ANIME' || type === 'MANGA';
+}
+
+/** Listes Top 10 d'un sujet (les listes par genre en plus pour les anime). */
+export function rankingKeysOf(universe: 'anime' | 'jeux' | 'pokemon'): RankingKey[] {
+  return universe === 'anime' ? ['anime', 'manga', 'all'] : universe === 'jeux' ? ['jeux'] : ['pokemon'];
+}
+
+/** Sujet d'une liste Top 10. */
+export function rankingUniverse(key: RankingKey): 'anime' | 'jeux' | 'pokemon' {
+  return key === 'jeux' ? 'jeux' : key === 'pokemon' ? 'pokemon' : 'anime';
 }
 
 /** Déplace l'élément `index` de `delta` places (−1 : monter, +1 : descendre). */
@@ -109,14 +132,14 @@ export function move<T>(list: readonly T[], index: number, delta: number): T[] {
 export const LIBRARY_STATUSES: readonly LibraryStatus[] = ['termine', 'en_cours', 'a_voir', 'abandonne'];
 
 export function statusLabel(status: LibraryStatus, type: MediaType): string {
-  const anime = type === 'ANIME';
+  const verb = type === 'ANIME' ? ['Vu', 'À voir'] : type === 'MANGA' ? ['Lu', 'À lire'] : ['Fini', 'À jouer'];
   switch (status) {
     case 'termine':
-      return anime ? 'Vu' : 'Lu';
+      return verb[0];
     case 'en_cours':
       return 'En cours';
     case 'a_voir':
-      return anime ? 'À voir' : 'À lire';
+      return verb[1];
     case 'abandonne':
       return 'Abandonné';
   }

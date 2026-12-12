@@ -22,7 +22,7 @@ interface Api {
   report(duel: string, winner: Who): Promise<unknown>;
   confirm(duel: string, agree: boolean): Promise<unknown>;
   ranking(key: string, ids: [number, 'ANIME' | 'MANGA'][]): Promise<unknown>;
-  topChars(ids: number[]): Promise<unknown>;
+  topChars(ids: number[], universe?: 'anime' | 'jeux' | 'pokemon'): Promise<unknown>;
 }
 
 interface Engine {
@@ -62,7 +62,7 @@ async function sqlEngine(): Promise<Engine> {
         report: (d, w) => db.rpc(u, 'report_duel', [d, ids[w]]),
         confirm: (d, ok) => db.rpc(u, 'confirm_duel', [d, ok]),
         ranking: (key, list) => db.rpc(u, 'set_ranking', [key, JSON.stringify(media(list))]),
-        topChars: (ids) => db.rpc(u, 'set_top_characters', [ids]),
+        topChars: (ids, universe) => db.rpc(u, 'set_top_characters', universe ? [ids, universe] : [ids]),
       };
     },
     async topCharsOf(who) {
@@ -103,7 +103,7 @@ function demoEngine(): Engine {
         report: (d, w) => act(who, () => backend.reportDuel(d, people[w].id)),
         confirm: (d, ok) => act(who, () => backend.confirmDuel(d, ok)),
         ranking: (key, list) => act(who, () => backend.setRanking(key as never, media(list))),
-        topChars: (ids) => act(who, () => backend.setTopCharacters(ids)),
+        topChars: (ids, universe) => act(who, () => backend.setTopCharacters(ids, universe)),
       };
     },
     async topCharsOf(who) {
@@ -233,6 +233,53 @@ for (const [name, make] of [
       await expect(A.ranking('all', Array.from({ length: 11 }, (_, i) => [i + 1, 'ANIME'] as [number, 'ANIME']))).rejects.toThrow('trop_d_elements');
       await expect(A.ranking('genre:Inconnu', [])).rejects.toThrow('liste_invalide');
       await A.ranking('genre:Slice of Life', [[5, 'MANGA']]);
+    });
+
+    it('jeux vidéo et Pokémon : mêmes règles des deux côtés', async () => {
+      const A = e.as('A');
+      const B = e.as('B');
+      const C = e.as('C');
+      const JEU = 1_000_000_000;
+      const PK = 2_000_000_000;
+      const pk = (game: number, species: number) => PK + game * 10_000 + species;
+      // Jeux vidéo : comme les anime ; un personnage d'anime ne va pas dans un jeu.
+      await A.topSize(JEU + 50, 1);
+      await A.claim(JEU + 50, JEU + 501);
+      await expect(A.claim(JEU + 50, 501)).rejects.toThrow('donnees_invalides');
+      // Pokémon : une équipe de 6, puis la place 7 (légendaire) et la place 8 (fabuleux).
+      await expect(A.topSize(PK + 1, 3)).rejects.toThrow('rang_invalide');
+      await A.topSize(PK + 1, 6);
+      for (const s of [1, 4, 7, 25, 133, 143]) await A.claim(PK + 1, pk(1, s));
+      await expect(A.claim(PK + 1, pk(1, 6))).rejects.toThrow('top_plein');
+      await A.claim(PK + 1, pk(1, 150));
+      expect(await e.claimOf(pk(1, 150))).toMatchObject({ owner: 'A', rank: 7 });
+      await expect(A.claim(PK + 1, pk(1, 144))).rejects.toThrow('top_plein');
+      await expect(A.move(pk(1, 150), 2)).rejects.toThrow('rang_invalide');
+      await B.topSize(PK + 1, 6);
+      await expect(B.claim(PK + 1, pk(1, 151), 1)).rejects.toThrow('place_pokemon');
+      await B.claim(PK + 1, pk(1, 151));
+      expect(await e.claimOf(pk(1, 151))).toMatchObject({ owner: 'B', rank: 8 });
+      await expect(B.claim(PK + 1, pk(1, 25))).rejects.toThrow('deja_pris');
+      await expect(B.claim(PK + 1, pk(2, 26))).rejects.toThrow('donnees_invalides');
+      // Duel : un seul sujet ; le Pokémon gagné arrive dans le même jeu (équipe créée au besoin).
+      await B.topSize(700, 1);
+      await B.claim(700, 7001);
+      await expect(A.duel('B', pk(1, 25), 7001)).rejects.toThrow('univers_different');
+      await C.topSize(PK + 4, 6);
+      await C.claim(PK + 4, pk(4, 245));
+      const d = await C.duel('A', pk(4, 245), pk(1, 150));
+      await A.respond(d, true);
+      await C.report(d, 'C');
+      await A.confirm(d, true);
+      expect(await e.claimOf(pk(1, 150))).toEqual({ owner: 'C', rank: 7, via: 'duel' });
+      // Un Top 10 de tous les temps par sujet.
+      const before = await e.topCharsOf('A');
+      await A.topChars([pk(1, 25), pk(1, 1)], 'pokemon');
+      await A.topChars([JEU + 501], 'jeux');
+      await expect(A.topChars([pk(1, 25), JEU + 501], 'pokemon')).rejects.toThrow('donnees_invalides');
+      expect(new Set(await e.topCharsOf('A'))).toEqual(new Set([...before, pk(1, 25), pk(1, 1), JEU + 501]));
+      // Listes Top 10 : jeux, jeux Pokémon.
+      await expect(A.ranking('anime', [[JEU + 50, 'JEU' as never]])).rejects.toThrow('type_invalide');
     });
   });
 }

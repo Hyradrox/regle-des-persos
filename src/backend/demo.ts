@@ -4,11 +4,14 @@
  * de supabase/schema.sql (mêmes codes d'erreur) ; tests/demo.test.ts vérifie les mêmes parties.
  */
 import { GAME_IDS } from '../domain/games';
-import { ACTIVE_DUEL, GameError, IMAGE_PREFIX, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, TOP_SIZES, validName } from '../domain/rules';
+import { ACTIVE_DUEL, GameError, isAllowedImage, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, TOP_SIZES, validName } from '../domain/rules';
 import { DEFAULT_FRAME, validBannerUrl, validFrame, validImageUrl, validMenuImages } from '../domain/profile';
 import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
+import { freePokemonRank, pokemonRankAllowed, TEAM_SIZE } from '../domain/pokemon';
+import { decodePokemonClaim, isUniverse, pokemonGameOf, universeOf, type Universe } from '../domain/universe';
+import type { JeuxRequest } from '../../supabase/functions/jeux';
 
 export const DEMO_KEY = 'regle-des-persos:demo:v1';
 
@@ -55,7 +58,7 @@ function fresh(): DemoState {
   };
 }
 
-const validImage = (u: string) => typeof u === 'string' && u.startsWith(IMAGE_PREFIX) && u.length <= 500 && !/[\s"'<>]/.test(u);
+const validImage = (u: string) => isAllowedImage(u);
 const validTitle = (t: string, max = 300) => typeof t === 'string' && t.length >= 1 && t.length <= max;
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -102,11 +105,17 @@ export class DemoBackend implements Backend {
     return this.state.tops.find((t) => t.userId === userId && t.animeId === animeId);
   }
 
-  private freeRank(userId: string, animeId: number, size: number): number | null {
-    for (let r = 1; r <= size; r += 1) {
-      if (!this.state.claims.some((c) => c.ownerId === userId && c.animeId === animeId && c.rank === r)) return r;
-    }
+  /** Première place libre (Pokémon : selon l'espèce — équipe, légendaire ou fabuleux). */
+  private freeRank(userId: string, animeId: number, size: number, characterId: number): number | null {
+    const taken = this.state.claims.filter((c) => c.ownerId === userId && c.animeId === animeId).map((c) => c.rank);
+    if (universeOf(characterId) === 'pokemon') return freePokemonRank(decodePokemonClaim(characterId).species, taken);
+    for (let r = 1; r <= size; r += 1) if (!taken.includes(r)) return r;
     return null;
+  }
+
+  /** Place permise (comme `rank_allowed` dans la base). */
+  private rankAllowed(characterId: number, rank: number, size: number): boolean {
+    return universeOf(characterId) === 'pokemon' ? pokemonRankAllowed(characterId, rank) : rank >= 1 && rank <= size;
   }
 
   private static load(store: KeyValueStore): DemoState | null {
@@ -220,7 +229,9 @@ export class DemoBackend implements Backend {
 
   async setTopSize(anime: MediaRef, size: TopSize): Promise<void> {
     const u = this.uid();
-    if (!TOP_SIZES.includes(size)) throw new GameError('rang_invalide');
+    // Pokémon : toujours une équipe de 6 ; anime et jeux : 1, 3 ou 5.
+    const pokemon = universeOf(anime.id) === 'pokemon';
+    if (pokemon ? size !== TEAM_SIZE : !TOP_SIZES.includes(size)) throw new GameError('rang_invalide');
     if (!validTitle(anime.title) || !validImage(anime.image) || !(anime.id > 0)) throw new GameError('donnees_invalides');
     const mine = this.state.claims.filter((c) => c.ownerId === u && c.animeId === anime.id);
     if (mine.some((c) => c.rank !== null && c.rank > size && this.locked(c.characterId))) throw new GameError('en_jeu');
@@ -234,6 +245,8 @@ export class DemoBackend implements Backend {
 
   async claimCharacter(anime: MediaRef, character: CharacterRef, rank: number | null): Promise<void> {
     const u = this.uid();
+    const pokemon = universeOf(character.id) === 'pokemon';
+    if (universeOf(character.id) !== universeOf(anime.id) || (pokemon && decodePokemonClaim(character.id).game !== pokemonGameOf(anime.id))) throw new GameError('donnees_invalides');
     const top = this.topOf(u, anime.id);
     if (!top) throw new GameError('top_absent');
     const owner = this.state.claims.find((c) => c.characterId === character.id)?.ownerId;
@@ -241,10 +254,10 @@ export class DemoBackend implements Backend {
     if (owner) throw new GameError('deja_pris');
     let r = rank;
     if (r === null) {
-      r = this.freeRank(u, anime.id, top.size);
+      r = this.freeRank(u, anime.id, top.size, character.id);
       if (r === null) throw new GameError('top_plein');
-    } else if (r < 1 || r > top.size) {
-      throw new GameError('rang_invalide');
+    } else if (!this.rankAllowed(character.id, r, top.size)) {
+      throw new GameError(pokemon ? 'place_pokemon' : 'rang_invalide');
     } else if (this.state.claims.some((c) => c.ownerId === u && c.animeId === anime.id && c.rank === r)) {
       throw new GameError('rang_occupe');
     }
@@ -285,15 +298,27 @@ export class DemoBackend implements Backend {
     }
     const top = this.topOf(u, c.animeId);
     if (!top) throw new GameError('top_absent');
-    if (rank < 1 || rank > top.size) throw new GameError('rang_invalide');
+    if (!this.rankAllowed(c.characterId, rank, top.size)) throw new GameError('rang_invalide');
     if (c.rank === rank) return;
     const other = this.state.claims.find((x) => x.ownerId === u && x.animeId === c.animeId && x.rank === rank);
     if (other) {
+      if (c.rank !== null && !this.rankAllowed(other.characterId, c.rank, top.size)) throw new GameError('rang_occupe');
       if (c.rank === null && other.acquiredVia !== 'duel') throw new GameError('rang_occupe');
       other.rank = c.rank;
     }
     c.rank = rank;
     this.save();
+  }
+
+  // ---------- jeux vidéo ----------
+
+  /** Démo : pas de relais IGDB, sauf pour les tests (VITE_JEUX_API, relais simulé). */
+  async jeux(request: JeuxRequest): Promise<unknown> {
+    const url = String(import.meta.env.VITE_JEUX_API ?? '').trim();
+    if (!url) throw new GameError('jeux_indisponibles');
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) });
+    if (!res.ok) throw new GameError('jeux_igdb');
+    return res.json();
   }
 
   // ---------- Top 10 personnages ----------
@@ -302,14 +327,17 @@ export class DemoBackend implements Backend {
     return clone(this.state.topCharacters?.find((t) => t.userId === userId)?.entries ?? []);
   }
 
-  async setTopCharacters(characterIds: number[]): Promise<void> {
+  /** Un Top 10 par sujet : remplace seulement celui du sujet donné. */
+  async setTopCharacters(characterIds: number[], universe: Universe = 'anime'): Promise<void> {
     const u = this.uid();
+    if (!isUniverse(universe) || characterIds.some((id) => universeOf(id) !== universe)) throw new GameError('donnees_invalides');
     if (characterIds.length > 10) throw new GameError('trop_d_elements');
     if (new Set(characterIds).size !== characterIds.length) throw new GameError('doublon');
     const claims = characterIds.map((id) => this.state.claims.find((c) => c.characterId === id && c.ownerId === u));
     if (claims.some((c) => !c)) throw new GameError('pas_proprietaire');
     const entries = (claims as Claim[]).map((c, i) => ({ rank: i + 1, characterId: c.characterId, characterName: c.characterName, characterImage: c.characterImage, animeTitle: c.animeTitle }));
-    this.state.topCharacters = [...(this.state.topCharacters ?? []).filter((t) => t.userId !== u), { userId: u, entries }];
+    const others = (this.state.topCharacters?.find((t) => t.userId === u)?.entries ?? []).filter((e) => universeOf(e.characterId) !== universe);
+    this.state.topCharacters = [...(this.state.topCharacters ?? []).filter((t) => t.userId !== u), { userId: u, entries: [...others, ...entries] }];
     this.save();
   }
 
@@ -372,6 +400,7 @@ export class DemoBackend implements Backend {
     if (p.opponentId === u || !this.state.members.some((m) => m.id === p.opponentId)) throw new GameError('adversaire_invalide');
     const mine = this.state.claims.find((c) => c.characterId === p.myCharacterId);
     if (!mine || mine.ownerId !== u) throw new GameError('pas_proprietaire');
+    if (universeOf(p.myCharacterId) !== universeOf(p.theirCharacterId)) throw new GameError('univers_different');
     const theirs = this.state.claims.find((c) => c.characterId === p.theirCharacterId);
     if (!theirs || theirs.ownerId !== p.opponentId) throw new GameError('etat_invalide');
     if (this.locked(mine.characterId) || this.locked(theirs.characterId)) throw new GameError('en_jeu');
@@ -445,8 +474,13 @@ export class DemoBackend implements Backend {
     const prizeId = loser === d.challengerId ? d.challengerCharacter.id : d.opponentCharacter.id;
     const prize = this.state.claims.find((c) => c.characterId === prizeId);
     if (!prize || prize.ownerId !== loser) throw new GameError('etat_invalide');
-    const top = this.topOf(winner, prize.animeId);
-    const rank = top ? this.freeRank(winner, prize.animeId, top.size) : null;
+    let top = this.topOf(winner, prize.animeId);
+    // Pokémon : le gagnant reçoit le Pokémon dans le même jeu (son équipe est créée au besoin).
+    if (!top && universeOf(prize.characterId) === 'pokemon') {
+      top = { userId: winner, animeId: prize.animeId, animeTitle: prize.animeTitle, animeImage: prize.animeImage, size: TEAM_SIZE };
+      this.state.tops.push(top);
+    }
+    const rank = top ? this.freeRank(winner, prize.animeId, top.size, prize.characterId) : null;
     Object.assign(prize, { ownerId: winner, rank, acquiredVia: 'duel', acquiredAt: this.now() });
     Object.assign(d, { status: 'termine', winnerId: winner, updatedAt: this.now() });
     this.save();

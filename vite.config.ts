@@ -10,6 +10,10 @@ export const ANILIST_IMAGES = 'https://s4.anilist.co';
 export const SCENE_IMAGES = 'https://img1.ak.crunchyroll.com';
 /** Titres et présentations en français (src/anilist/french.ts). */
 export const FRENCH_SOURCES = 'https://query.wikidata.org https://fr.wikipedia.org';
+/** Jeux vidéo : images d'IGDB (les données passent par la fonction Supabase « jeux »). */
+export const IGDB_IMAGES = 'https://images.igdb.com';
+/** Pokémon : sprites et illustrations de PokéAPI (seulement ce dépôt). */
+export const POKEMON_IMAGES = 'https://raw.githubusercontent.com/PokeAPI/sprites/';
 
 function originOf(url: string): string {
   if (!url) return '';
@@ -24,14 +28,17 @@ function originOf(url: string): string {
  * Politique de sécurité du contenu (CSP), ajoutée seulement à la construction (le serveur de
  * développement a besoin de scripts en ligne). GitHub Pages ne permet pas d'en-têtes : balise <meta>.
  */
-function contentSecurityPolicy(supabaseUrl: string): Plugin {
+function contentSecurityPolicy(supabaseUrl: string, jeuxApi: string): Plugin {
   const supabaseOrigin = originOf(supabaseUrl);
+  // Relais des jeux simulé pour les tests (en ligne : la fonction Supabase, déjà autorisée).
+  const jeuxOrigin = jeuxApi ? originOf(jeuxApi) : '';
   const policy = [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
-    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES}`,
-    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${FRENCH_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
+    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES} ${IGDB_IMAGES} ${POKEMON_IMAGES}`,
+    // Images AniList, IGDB et PokéAPI aussi lues par le thème (couleurs du personnage).
+    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${IGDB_IMAGES} ${POKEMON_IMAGES} ${FRENCH_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}${jeuxOrigin ? ` ${jeuxOrigin}` : ''}`,
     "font-src 'self'",
     "manifest-src 'self'",
     "worker-src 'self'",
@@ -53,7 +60,7 @@ export default defineConfig(({ mode }) => {
     base: './',
     plugins: [
       react(),
-      contentSecurityPolicy(String(env.VITE_SUPABASE_URL ?? '').trim()),
+      contentSecurityPolicy(String(env.VITE_SUPABASE_URL ?? '').trim(), String(env.VITE_JEUX_API ?? '').trim()),
       VitePWA({
         registerType: 'prompt',
         injectRegister: false,
