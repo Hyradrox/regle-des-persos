@@ -12,7 +12,7 @@ export const RANKING_SIZE = 10;
  * Pokémon, images de Wikipédia ; 3 = administrateur, réglages de la famille. À augmenter avec celle
  * du script.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** Images acceptées : AniList, IGDB, Wikipédia, PokéAPI (aussi vérifié par la base : `valid_image`). */
 export const IMAGE_PREFIXES: readonly string[] = [
   'https://s4.anilist.co/',
@@ -20,6 +20,7 @@ export const IMAGE_PREFIXES: readonly string[] = [
   'https://upload.wikimedia.org/wikipedia/',
   'https://thumb.wikimedia.org/wikipedia/',
   'https://raw.githubusercontent.com/PokeAPI/sprites/',
+  'https://static.wikia.nocookie.net/',
 ];
 export function isAllowedImage(u: unknown): u is string {
   return typeof u === 'string' && IMAGE_PREFIXES.some((p) => u.startsWith(p)) && !u.includes('..') && u.length <= 500 && !/[\s"'<>]/.test(u);

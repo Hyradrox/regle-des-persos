@@ -1,7 +1,7 @@
 /** Les trois sujets : anime et manga, jeux vidéo (Wikidata simulé), Pokémon (données PokéAPI). */
 import { expect, test } from '@playwright/test';
 import { chooseUniverse, expectAccessible, open, start, switchTo } from './helpers';
-import { BOTW, DEFILE_GAMES, SNAPSHOT } from './jeux-mock';
+import { BOTW, DEFILE_GAMES, FANDOM_GANON, SNAPSHOT } from './jeux-mock';
 
 test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d’un jeu se réservent comme ceux d’un anime', async ({ page }) => {
   await start(page, 'Alex');
@@ -17,7 +17,8 @@ test('jeux vidéo : le sujet change l’accueil et l’explorer ; les persos d�
   await expect(page.locator('main h1')).toHaveText('The Legend of Zelda: Breath of the Wild');
   await expect(page.getByText('Par Nintendo')).toBeVisible();
   await expect(page.getByText('Breath of the Wild est un jeu d’action-aventure.')).toBeVisible();
-  await expect(page.locator('.char-card', { hasText: 'Ganon' })).toBeVisible();
+  // Ganon n'a pas d'image sur Wikipédia : celle du wiki de fans du jeu.
+  await expect(page.locator('.char-card', { hasText: 'Ganon' }).locator('img').first()).toHaveAttribute('src', FANDOM_GANON);
   await page.locator('label[for="top-1"]').click();
   await page.getByRole('button', { name: 'Prendre (n°1) Link' }).click();
   await expect(page.getByText('Link est à vous !')).toBeVisible();

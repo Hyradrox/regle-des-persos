@@ -32,6 +32,9 @@ export const SNAPSHOT = (JSON.parse(readFileSync(new URL('../src/jeux/wikidata-j
 /** Les jeux du défilé, dans l'ordre (ceux qui ont au moins 3 personnages connus). */
 export const DEFILE_GAMES = SNAPSHOT.filter((g) => g[4] >= 3).map((g) => g[1]);
 
+/** Portrait de Ganon dans le wiki de fans de Zelda (simulé). */
+export const FANDOM_GANON = 'https://static.wikia.nocookie.net/zelda_gamepedia_en/images/a/ab/Ganon.png/revision/latest/scale-to-width-down/400?cb=20240101';
+
 /** Wikidata : Zelda Breath of the Wild (Link, Zelda, Ganon), Nintendo, Switch. */
 export const BOTW = 17185964;
 const ref = (q: number) => ({ mainsnak: { datavalue: { value: { id: `Q${q}` } } } });
@@ -42,7 +45,15 @@ const WD: Record<string, unknown> = {
     labels: fr('The Legend of Zelda: Breath of the Wild'),
     descriptions: fr('jeu vidéo de 2017'),
     sitelinks: { enwiki: { title: 'The Legend of Zelda: Breath of the Wild' }, frwiki: { title: 'The Legend of Zelda: Breath of the Wild' } },
-    claims: { P31: [ref(7889)], P674: [ref(12000001), ref(12000002)], P178: [ref(8093)], P400: [ref(19610114)], P577: [{ mainsnak: { datavalue: { value: { time: '+2017-03-03T00:00:00Z' } } } }] },
+    claims: {
+      P31: [ref(7889)],
+      P674: [ref(12000001), ref(12000002)],
+      P178: [ref(8093)],
+      P400: [ref(19610114)],
+      P577: [{ mainsnak: { datavalue: { value: { time: '+2017-03-03T00:00:00Z' } } } }],
+      // Son wiki de fans (Fandom) : zelda.fandom.com.
+      P6262: [{ mainsnak: { datavalue: { value: 'zelda:The_Legend_of_Zelda:_Breath_of_the_Wild' } } }],
+    },
   },
   Q12000001: { id: 'Q12000001', labels: fr('Link'), sitelinks: { enwiki: { title: 'Link (The Legend of Zelda)' } } },
   Q12000002: { id: 'Q12000002', labels: fr('Princesse Zelda'), sitelinks: { enwiki: { title: 'Princess Zelda' } } },
@@ -70,7 +81,8 @@ export async function mockJeux(page: Page): Promise<void> {
     if (p.get('action') === 'wbgetentities') return json(route, { entities: Object.fromEntries(String(p.get('ids')).split('|').map((id) => [id, entity(id)])) });
     if (p.get('action') === 'wbgetclaims') {
       const claims = (entity(String(p.get('entity'))) as { claims?: Record<string, unknown> }).claims ?? {};
-      return json(route, { claims: { P674: claims.P674 ?? [] } });
+      const property = String(p.get('property'));
+      return json(route, { claims: { [property]: claims[property] ?? [] } });
     }
     const q = String(p.get('srsearch'));
     const inGame = /haswbstatement:P1441=Q(\d+)/.exec(q);
@@ -86,6 +98,14 @@ export async function mockJeux(page: Page): Promise<void> {
   await page.route('https://fr.wikipedia.org/**/The_Legend_of_Zelda*', (route) =>
     json(route, { type: 'standard', extract: 'Breath of the Wild est un jeu d’action-aventure.', content_urls: { desktop: { page: 'https://fr.wikipedia.org/wiki/The_Legend_of_Zelda:_Breath_of_the_Wild' } } }),
   );
+  // Wikis de fans : zelda.fandom.com a un portrait de Ganon (absent de Wikipédia) ; les autres wikis n'existent pas.
+  await page.route('https://*.fandom.com/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.hostname !== 'zelda.fandom.com') return route.fulfill({ status: 404, body: 'Not a valid community' });
+    const titles = String(u.searchParams.get('titles')).split('|');
+    return json(route, { query: { pages: Object.fromEntries(titles.map((t, i) => [String(i + 1), t === 'Ganon' ? { title: t, thumbnail: { source: FANDOM_GANON } } : { title: t, missing: '' }])) } });
+  });
+  await page.route('https://static.wikia.nocookie.net/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PIXEL }));
   await page.route('https://images.igdb.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PIXEL }));
   await page.route('https://raw.githubusercontent.com/PokeAPI/sprites/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PIXEL }));
   await page.route(`${JEUX_API}**`, async (route) => {

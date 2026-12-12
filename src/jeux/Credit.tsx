@@ -10,7 +10,9 @@ export function GameCredit({ source }: { source: GameSourceId }) {
         {c.label}
         <span className="sr-only"> (nouvel onglet)</span>
       </a>
-      {source === 'wikidata' ? '. Images : Wikipédia, droits réservés à leurs auteurs.' : '. Portraits manquants complétés par Wikipédia (droits réservés à leurs auteurs).'}
+      {source === 'wikidata'
+        ? '. Images : Wikipédia et wikis de fans (Fandom), droits réservés à leurs auteurs.'
+        : '. Portraits manquants complétés par les wikis de fans (Fandom) et Wikipédia, droits réservés à leurs auteurs.'}
     </p>
   );
 }

@@ -15,6 +15,9 @@ export const IGDB_IMAGES = 'https://images.igdb.com';
 /** Jeux vidéo sans compte : Wikidata (jeux, personnages), Wikipédia en anglais et Wikimedia Commons (images). */
 export const GAME_SOURCES = 'https://www.wikidata.org https://en.wikipedia.org https://commons.wikimedia.org';
 export const WIKIPEDIA_IMAGES = 'https://upload.wikimedia.org https://thumb.wikimedia.org';
+/** Wikis de fans (Fandom) : API de chaque wiki, et leurs images (portraits des personnages de jeux). */
+export const FANDOM_API = 'https://*.fandom.com';
+export const FANDOM_IMAGES = 'https://static.wikia.nocookie.net';
 /** Pokémon : sprites et illustrations de PokéAPI (seulement ce dépôt). */
 export const POKEMON_IMAGES = 'https://raw.githubusercontent.com/PokeAPI/sprites/';
 
@@ -39,9 +42,9 @@ function contentSecurityPolicy(supabaseUrl: string, jeuxApi: string): Plugin {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
-    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES} ${IGDB_IMAGES} ${WIKIPEDIA_IMAGES} ${POKEMON_IMAGES}`,
+    `img-src 'self' data: ${ANILIST_IMAGES} ${SCENE_IMAGES} ${IGDB_IMAGES} ${WIKIPEDIA_IMAGES} ${FANDOM_IMAGES} ${POKEMON_IMAGES}`,
     // Images AniList, IGDB, Wikipédia et PokéAPI aussi lues par le thème (couleurs du personnage).
-    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${IGDB_IMAGES} ${WIKIPEDIA_IMAGES} ${POKEMON_IMAGES} ${FRENCH_SOURCES} ${GAME_SOURCES}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}${jeuxOrigin ? ` ${jeuxOrigin}` : ''}`,
+    `connect-src 'self' ${ANILIST_API} ${ANILIST_IMAGES} ${IGDB_IMAGES} ${WIKIPEDIA_IMAGES} ${FANDOM_IMAGES} ${POKEMON_IMAGES} ${FRENCH_SOURCES} ${GAME_SOURCES} ${FANDOM_API}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}${jeuxOrigin ? ` ${jeuxOrigin}` : ''}`,
     "font-src 'self'",
     "manifest-src 'self'",
     "worker-src 'self'",

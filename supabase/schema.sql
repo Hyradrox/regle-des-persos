@@ -70,7 +70,7 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select u ~ '^https://(s4\.anilist\.co/|images\.igdb\.com/igdb/image/upload/|(upload|thumb)\.wikimedia\.org/wikipedia/|raw\.githubusercontent\.com/PokeAPI/sprites/)[^\s"''<>]+$'
+  select u ~ '^https://(s4\.anilist\.co/|images\.igdb\.com/igdb/image/upload/|(upload|thumb)\.wikimedia\.org/wikipedia/|raw\.githubusercontent\.com/PokeAPI/sprites/|static\.wikia\.nocookie\.net/)[^\s"''<>]+$'
     and position('..' in u) = 0
     and char_length(u) <= 500
 $$;
@@ -955,6 +955,6 @@ returns integer
 language sql
 immutable
 set search_path = ''
-as $$ select 3 $$;
+as $$ select 4 $$;
 revoke execute on function public.schema_version() from public, anon;
 grant execute on function public.schema_version() to authenticated;

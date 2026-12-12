@@ -324,6 +324,17 @@ describe('jeux vidéo et Pokémon', () => {
     }
   });
 
+  it('portraits des wikis de fans (Fandom) acceptés, pas les sites qui leur ressemblent', async () => {
+    const WD = 1_500_000_000;
+    const COVER = 'https://upload.wikimedia.org/wikipedia/en/c/c6/The_Legend_of_Zelda_Breath_of_the_Wild.jpg';
+    const GANON = 'https://static.wikia.nocookie.net/zelda_gamepedia_en/images/a/ab/Ganon.png/revision/latest/scale-to-width-down/400?cb=20240101';
+    await rpc(C, 'set_top_size', [WD + 4267401, 'The Witcher 3', COVER, 3]);
+    expect(await rpc(C, 'claim_character', [WD + 4267401, 'The Witcher 3', COVER, WD + 12000003, 'Ganon', GANON, null])).toBe(1);
+    for (const bad of ['https://static.wikia.nocookie.net.pirate.example/x.png', 'https://pirate.example/static.wikia.nocookie.net/x.png', 'https://static.wikia.nocookie.net/../x.png']) {
+      await expect(rpc(C, 'claim_character', [WD + 4267401, 'The Witcher 3', COVER, WD + 12000004, 'Autre', bad, null])).rejects.toThrow('donnees_invalides');
+    }
+  });
+
   it('Pokémon : une équipe de 6, puis une place pour un légendaire et une pour un fabuleux', async () => {
     await expect(rpc(A, 'set_top_size', [PK + 1, 'Rouge et Bleu', ART, 3])).rejects.toThrow('rang_invalide');
     await team(A, 1);

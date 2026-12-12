@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { mockAniList } from './anilist-mock';
+import { SCHEMA_VERSION } from '../src/domain/rules';
 import { expectAccessible } from './helpers';
 
 const API = 'http://127.0.0.1:54321';
@@ -41,7 +42,7 @@ interface Extra {
 }
 
 /** `schema` : version renvoyée par schema_version() ; null = fonction absente (base pas à jour). */
-async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, schema: number | null = 3, extra: Extra = {}): Promise<Calls> {
+async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, schema: number | null = SCHEMA_VERSION, extra: Extra = {}): Promise<Calls> {
   const calls: Calls = { count: {}, rpc: [] };
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -162,7 +163,7 @@ test('base d’une version précédente : le bandeau le dit aussi', async ({ pag
 });
 
 test('administrateur : droit de trier, source des jeux avec test IGDB, sauvegarde', async ({ page }) => {
-  const calls = await mockSupabase(page, { is_admin: true, can_sort: false }, 3, { jeux: { status: 503, body: { error: 'igdb_non_configure' } } });
+  const calls = await mockSupabase(page, { is_admin: true, can_sort: false }, SCHEMA_VERSION, { jeux: { status: 503, body: { error: 'igdb_non_configure' } } });
   await mockAniList(page);
   await login(page);
   await expect(page.locator('main h1')).toHaveText('Bonjour lea');
@@ -191,7 +192,7 @@ test('administrateur : droit de trier, source des jeux avec test IGDB, sauvegard
   const { readFile } = await import('node:fs/promises');
   const backup = JSON.parse(await readFile(await file.path(), 'utf8')) as { application: string; schemaVersion: number; tables: Record<string, unknown[]> };
   expect(backup.application).toBe('regle-des-persos');
-  expect(backup.schemaVersion).toBe(3);
+  expect(backup.schemaVersion).toBe(SCHEMA_VERSION);
   expect(backup.tables.profiles).toHaveLength(1);
 });
 

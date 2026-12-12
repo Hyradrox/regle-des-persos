@@ -6,95 +6,21 @@
  * de Wikipédia en anglais. Identifiants : 1 500 000 000 + numéro Wikidata (src/domain/universe.ts).
  */
 import { DEFAULT_CHARACTER, DEFAULT_COVER } from '../anilist/map';
-import { pause, type MediaCardInfo } from '../anilist/client';
+import type { MediaCardInfo } from '../anilist/client';
 import { isAllowedImage } from '../domain/rules';
 import { fromWikidata } from '../domain/universe';
 import type { CharacterNode } from '../types';
+import { candidates, fandomImages } from './fandom';
+import { cachedGet } from './http';
+
+export { WikidataError } from './http';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
 const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
-const PREFIX = 'regle-des-persos:wd-jeux:v1:';
-const WEEK = 7 * 24 * 3600_000;
 export const PAGE_SIZE = 50;
 /** Classes de personnages : personnage de jeu vidéo, personnage de fiction, humain de fiction. */
 const CHARACTER_CLASSES = 'P31=Q1569167|P31=Q95074|P31=Q15632617';
-
-// ---------- appels et cache ----------
-
-const memory = new Map<string, { t: number; v: unknown }>();
-
-function store(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export class WikidataError extends Error {
-  constructor() {
-    super('Wikidata ne répond pas pour l’instant. Réessayez dans un moment.');
-    this.name = 'AniListError'; // affiché tel quel par ErrorBox
-  }
-}
-
-/** GET avec cache (mémoire + navigateur). `origin=*` : appel anonyme permis par Wikimedia. */
-async function cachedGet<T>(url: string, params: Record<string, string>, ttl = WEEK): Promise<T> {
-  const query = new URLSearchParams({ ...params, format: 'json', origin: '*' }).toString();
-  const key = `${url}?${query}`;
-  const now = Date.now();
-  const hit = memory.get(key);
-  if (hit && now - hit.t < ttl) return hit.v as T;
-  try {
-    const raw = store()?.getItem(PREFIX + key);
-    if (raw) {
-      const entry = JSON.parse(raw) as { t: number; v: T };
-      if (now - entry.t < ttl) {
-        memory.set(key, entry);
-        return entry.v;
-      }
-    }
-  } catch {
-    /* cache illisible */
-  }
-  let body: (T & { error?: unknown }) | null = null;
-  for (let attempt = 0; attempt < 3 && !body; attempt += 1) {
-    let res: Response;
-    try {
-      res = await fetch(key);
-    } catch {
-      throw new WikidataError();
-    }
-    // Trop de demandes : Wikimedia dit combien de temps attendre ; on patiente et on réessaie.
-    if ((res.status === 429 || res.status === 503) && attempt < 2) {
-      const wait = Math.min(20, Math.max(2, Number(res.headers.get('Retry-After')) || 5 * (attempt + 1)));
-      await pause(wait * 1000, url.includes('wikipedia') ? 'Wikipédia' : url.includes('commons') ? 'Wikimedia Commons' : 'Wikidata');
-      continue;
-    }
-    if (!res.ok) throw new WikidataError();
-    body = (await res.json().catch(() => null)) as (T & { error?: unknown }) | null;
-    if (!body || body.error) {
-      // Recherche momentanément surchargée (« cirrussearch-too-busy-error ») : on patiente et on réessaie.
-      const code = String((body?.error as { code?: unknown } | undefined)?.code ?? '');
-      if (/busy|maxlag|ratelimit/.test(code) && attempt < 2) {
-        body = null;
-        await pause(3000 * (attempt + 1), 'Wikidata');
-        continue;
-      }
-      throw new WikidataError();
-    }
-  }
-  if (!body) throw new WikidataError();
-  const entry = { t: now, v: body };
-  memory.set(key, entry);
-  try {
-    store()?.setItem(PREFIX + key, JSON.stringify(entry));
-  } catch {
-    /* stockage plein : le cache mémoire suffit */
-  }
-  return body;
-}
 
 // ---------- données brutes ----------
 
@@ -334,13 +260,20 @@ export async function wikidataCharacters(q: number, page: number): Promise<{ ite
   const titles = ids.map((id) => ents.get(id)?.sitelinks?.enwiki?.title).filter((t): t is string => Boolean(t));
   const images = await articleImages(titles);
   const fame = (id: string) => Object.keys(ents.get(id)?.sitelinks ?? {}).length + (main.includes(id) ? 100 : 0);
-  const items = ids
-    .filter((id) => ents.has(id))
+  // Sans image Wikipédia : celle du wiki de fans du jeu, cherchée sous le nom anglais.
+  const english = (id: string) => ents.get(id)?.labels?.en?.value ?? ents.get(id)?.labels?.mul?.value ?? label(ents.get(id), id);
+  const known = ids.filter((id) => ents.has(id));
+  const missing = known.some((id) => {
+    const en = ents.get(id)?.sitelinks?.enwiki?.title;
+    return !(en && images.get(en));
+  });
+  const fan = missing ? await fandomFor(`wd:${q}`, q, [], known.map(english)).catch(() => new Map<string, string>()) : new Map<string, string>();
+  const items = known
     .sort((a, b) => fame(b) - fame(a))
     .map((id): CharacterNode => {
       const e = ents.get(id);
       const en = e?.sitelinks?.enwiki?.title;
-      return { id: fromWikidata(qNumber(id)), name: label(e, id).slice(0, 200), nativeName: null, image: (en && images.get(en)) || DEFAULT_CHARACTER, role: main.includes(id) ? 'MAIN' : null };
+      return { id: fromWikidata(qNumber(id)), name: label(e, id).slice(0, 200), nativeName: null, image: (en && images.get(en)) || fan.get(english(id)) || DEFAULT_CHARACTER, role: main.includes(id) ? 'MAIN' : null };
     });
   return { items, hasNext: page * PAGE_SIZE < found.total };
 }
@@ -419,12 +352,13 @@ function nameKeys(name: string): string[] {
 }
 
 /**
- * Complète les personnages d'IGDB sans portrait avec l'image Wikipédia du même personnage
+ * Complète les personnages d'IGDB sans portrait avec l'image de leur wiki de fans (`fandom`, par
+ * nom), sinon avec l'image Wikipédia du même personnage
  * (même nom ou alias, à un titre près ; d'abord dans le jeu, puis dans sa série ; rien en cas
  * de doute entre deux images), puis les
  * range : principaux d'abord, puis ceux qui ont une image.
  */
-export function withPortraits(items: CharacterNode[], portraits: Portrait[]): CharacterNode[] {
+export function withPortraits(items: CharacterNode[], portraits: Portrait[], fandom: Map<string, string> = new Map()): CharacterNode[] {
   const index = (pool: Portrait[]) => {
     const byKey = new Map<string, Portrait[]>();
     for (const p of pool) for (const k of new Set(p.names.flatMap(nameKeys))) byKey.set(k, [...(byKey.get(k) ?? []), p]);
@@ -435,14 +369,38 @@ export function withPortraits(items: CharacterNode[], portraits: Portrait[]): Ch
   const inSeries = index(portraits.filter((p) => p.series));
   const done = items.map((c): CharacterNode => {
     const fromGame = inGame(c.name);
-    const found = fromGame.length ? fromGame : inSeries(c.name);
-    const images = new Set(found.map((p) => p.image));
-    if (images.size !== 1) return c;
-    return { ...c, image: c.image === DEFAULT_CHARACTER ? found[0].image : c.image, role: found.some((p) => p.main) ? 'MAIN' : c.role };
+    const candidates = fromGame.length ? fromGame : inSeries(c.name);
+    const found = new Set(candidates.map((p) => p.image)).size === 1 ? candidates : [];
+    // Portrait d'IGDB, sinon celui du wiki de fans, sinon celui de Wikipédia.
+    const image = c.image !== DEFAULT_CHARACTER ? c.image : (fandom.get(c.name) ?? found[0]?.image ?? c.image);
+    return { ...c, image, role: found.some((p) => p.main) ? 'MAIN' : c.role };
   });
   const rank = (c: CharacterNode) => (c.role === 'MAIN' ? 0 : 2) + (c.image === DEFAULT_CHARACTER ? 1 : 0);
   return done
     .map((c, i) => ({ c, i }))
     .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
     .map((x) => x.c);
+}
+
+// ---------- wikis de fans ----------
+
+/**
+ * Indices pour trouver le wiki de fans d'un jeu : identifiants Fandom (P6262) du jeu et de sa série,
+ * et leurs titres (anglais, sinon nom commun).
+ */
+export async function fandomLinks(q: number): Promise<{ ids: string[]; titles: string[] }> {
+  const claims = async (entity: string, property: string) => (await cachedGet<{ claims?: Record<string, Claim[]> }>(WIKIDATA_API, { action: 'wbgetclaims', entity, property })).claims;
+  const strings = (c: Record<string, Claim[]> | undefined) => (c?.P6262 ?? []).map((x) => x.mainsnak?.datavalue?.value).filter((v): v is string => typeof v === 'string');
+  const own = strings(await claims(`Q${q}`, 'P6262'));
+  const series = claimItems({ id: `Q${q}`, claims: await claims(`Q${q}`, 'P179') }, 'P179').slice(0, 2);
+  const inSeries = (await Promise.all(series.map((s) => claims(s, 'P6262')))).flatMap(strings);
+  const ents = await entities([...series, `Q${q}`], 'labels');
+  const titles = [...series, `Q${q}`].map((id) => ents.get(id)?.labels?.en?.value ?? ents.get(id)?.labels?.mul?.value).filter((t): t is string => Boolean(t));
+  return { ids: [...own, ...inSeries], titles };
+}
+
+/** Images du wiki de fans d'un jeu pour ces noms (`titles` : titres en plus pour deviner le wiki). */
+export async function fandomFor(gameKey: string, q: number | null, titles: string[], names: string[]): Promise<Map<string, string>> {
+  const links = q ? await fandomLinks(q).catch(() => ({ ids: [], titles: [] })) : { ids: [], titles: [] };
+  return fandomImages(gameKey, candidates(links.ids, [...links.titles, ...titles]), names);
 }

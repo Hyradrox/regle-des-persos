@@ -66,7 +66,7 @@ test('aucune requête hors d’AniList, Wikidata et Wikipédia', async ({ page }
   expect(hosts.has('graphql.anilist.co')).toBe(true);
 });
 
-test('jeux vidéo : aucune requête hors de Wikidata, Wikipédia et Wikimedia', async ({ page }) => {
+test('jeux vidéo : aucune requête hors de Wikidata, Wikipédia, Wikimedia et du wiki de fans', async ({ page }) => {
   await start(page);
   await chooseUniverse(page, 'Jeux vidéo');
   const hosts = new Set<string>();
@@ -80,7 +80,7 @@ test('jeux vidéo : aucune requête hors de Wikidata, Wikipédia et Wikimedia', 
     await expect(page.locator(ready).first()).toBeVisible();
   }
   // s4.anilist.co : image par défaut d'un personnage ou d'un jeu sans image (la même pour tous les sujets).
-  const allowed = ['127.0.0.1:4183', 'www.wikidata.org', 'en.wikipedia.org', 'fr.wikipedia.org', 'commons.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org', 's4.anilist.co'];
+  const allowed = ['127.0.0.1:4183', 'www.wikidata.org', 'en.wikipedia.org', 'fr.wikipedia.org', 'commons.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org', 's4.anilist.co', 'zelda.fandom.com', 'static.wikia.nocookie.net'];
   expect([...hosts].filter((h) => !allowed.includes(h))).toEqual([]);
   expect(hosts.has('www.wikidata.org')).toBe(true);
 });
