@@ -33,7 +33,8 @@ interface Calls {
   rpc: { name: string; body: Record<string, unknown> }[];
 }
 
-async function mockSupabase(page: Page, profile: Record<string, unknown> = {}): Promise<Calls> {
+/** `schema` : version renvoyée par schema_version() ; null = fonction absente (base pas à jour). */
+async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, schema: number | null = 2): Promise<Calls> {
   const calls: Calls = { count: {}, rpc: [] };
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -49,6 +50,9 @@ async function mockSupabase(page: Page, profile: Record<string, unknown> = {}): 
     }
     if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: CORS });
     if (url.pathname === '/auth/v1/user') return json(200, session().user);
+    if (url.pathname === '/rest/v1/rpc/schema_version') {
+      return schema === null ? json(404, { code: 'PGRST202', message: 'Could not find the function public.schema_version without parameters in the schema cache' }) : json(200, schema);
+    }
     if (url.pathname.startsWith('/rest/v1/rpc/')) {
       calls.rpc.push({ name: url.pathname.slice('/rest/v1/rpc/'.length), body: req.postDataJSON() as Record<string, unknown> });
       return route.fulfill({ status: 204, headers: CORS });
@@ -129,4 +133,19 @@ test('sans le droit : les plus populaires d’abord, et le profil le dit', async
   await page.goto('./#/explorer');
   await expect(page.locator('.media-card').first()).toBeVisible();
   await expect(page.getByLabel('Classement')).toHaveCount(0);
+});
+
+test('base pas à jour (schema.sql pas relancé) : un bandeau le dit, avec quoi faire', async ({ page }) => {
+  await mockSupabase(page, {}, null);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await expect(page.getByText('Base de données pas à jour')).toBeVisible();
+  await expect(page.locator('main')).toContainText('supabase/schema.sql');
+});
+
+test('base à jour : pas de bandeau', async ({ page }) => {
+  await mockSupabase(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await expect(page.getByText('Base de données pas à jour')).toHaveCount(0);
 });

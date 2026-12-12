@@ -47,6 +47,8 @@ export interface Backend {
   topCharactersOf(userId: string): Promise<TopCharacter[]>;
   /** Jeux vidéo : demande au relais IGDB (fonction Supabase « jeux »). */
   jeux(request: JeuxRequest): Promise<unknown>;
+  /** Vrai si la base en ligne n'a pas reçu la dernière version de supabase/schema.sql. */
+  schemaOutdated(): Promise<boolean>;
 
   /** Top 10 de tous les temps d'un sujet (les autres sujets ne changent pas). */
   setTopCharacters(characterIds: number[], universe?: Universe): Promise<void>;

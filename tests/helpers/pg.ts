@@ -9,7 +9,11 @@ export interface TestDb {
   addUser(id: string, email: string): Promise<void>;
 }
 
-export async function createDb(users: [string, string][]): Promise<TestDb> {
+/**
+ * `upgrade` : d'abord une ancienne version du schéma et des données (`seed`), puis le schéma actuel,
+ * comme quand l'administrateur relance supabase/schema.sql sur la base de la famille.
+ */
+export async function createDb(users: [string, string][], upgrade?: { oldSchema: string; seed: (db: TestDb) => Promise<void> }): Promise<TestDb> {
   const pg = new PGlite();
   await pg.exec(`
     create role anon nologin;
@@ -29,8 +33,6 @@ export async function createDb(users: [string, string][]): Promise<TestDb> {
   };
   for (const [id, email] of users) await addUser(id, email);
   const sql = readFileSync('supabase/schema.sql', 'utf8');
-  await pg.exec(sql);
-  await pg.exec(sql); // le script doit pouvoir être relancé
   const as = <T>(sub: string | null, fn: (tx: Transaction) => Promise<T>) =>
     pg.transaction(async (tx) => {
       await tx.exec(`set local role ${sub ? 'authenticated' : 'anon'}`);
@@ -42,5 +44,12 @@ export async function createDb(users: [string, string][]): Promise<TestDb> {
     const { rows } = await as(sub, (tx) => tx.query<{ r: T }>(`select public.${fn}(${params}) as r`, args));
     return rows[0].r;
   };
-  return { pg, as, rpc, addUser };
+  const db = { pg, as, rpc, addUser };
+  if (upgrade) {
+    await pg.exec(upgrade.oldSchema);
+    await upgrade.seed(db);
+  }
+  await pg.exec(sql);
+  await pg.exec(sql); // le script doit pouvoir être relancé
+  return db;
 }

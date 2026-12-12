@@ -7,6 +7,11 @@ import { GENRE_IDS, genreLabel } from './genres';
 
 export const TOP_SIZES: readonly TopSize[] = [1, 3, 5];
 export const RANKING_SIZE = 10;
+/**
+ * Version attendue de supabase/schema.sql (`public.schema_version()`) : 2 = sujets jeux vidéo et
+ * Pokémon, images de Wikipédia. À augmenter avec celle du script.
+ */
+export const SCHEMA_VERSION = 2;
 /** Images acceptées : AniList, IGDB, Wikipédia, PokéAPI (aussi vérifié par la base : `valid_image`). */
 export const IMAGE_PREFIXES: readonly string[] = [
   'https://s4.anilist.co/',

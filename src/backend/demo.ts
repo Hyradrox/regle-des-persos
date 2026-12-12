@@ -310,6 +310,11 @@ export class DemoBackend implements Backend {
     this.save();
   }
 
+  /** Démo : les règles sont dans le code, toujours à jour. */
+  async schemaOutdated(): Promise<boolean> {
+    return false;
+  }
+
   // ---------- jeux vidéo ----------
 
   /** Démo : pas de relais IGDB, sauf pour les tests (VITE_JEUX_API, relais simulé). */

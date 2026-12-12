@@ -89,7 +89,11 @@ Les personnages déjà réservés dans un jeu Wikidata restent à leur propriét
 
 ## Après une mise à jour de l'application
 
-Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, ou les **jeux vidéo et Pokémon**), relancez le script : **SQL Editor** › collez tout `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée. Tant que ce n'est pas fait, l'application affiche « La base en ligne doit être mise à jour » à l'endroit concerné ; le reste fonctionne.
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, ou les **jeux vidéo et Pokémon**), relancez le script : **SQL Editor** › **New query** › collez **tout** `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée (c'est vérifié par un test qui part de l'ancienne version avec des données : `tests/upgrade.test.ts`).
+
+- Si Supabase affiche **« Potential issue detected »** ou **« destructive operations »** : c'est normal (le script remplace des règles et d'anciennes versions de fonctions, pas vos données) : cliquez sur **Run this query**.
+- Résultat attendu : *Success. No rows returned*. Si un message d'erreur rouge apparaît, rien n'a été changé : copiez le message pour le corriger.
+- Tant que ce n'est pas fait, l'application affiche en haut de chaque page **« Base de données pas à jour »** (elle compare la version de la base, `schema_version()`, à la sienne) ; les anime et les duels continuent de marcher.
 
 ## Au quotidien
 
@@ -148,6 +152,7 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | « Connexion impossible » | Internet, ou projet Supabase en pause : **Restore project** |
 | « Une erreur est survenue » sur une action | relancer `supabase/schema.sql` (étape 2), puis recharger la page |
 | « Trop de recherches d’un coup » | attendre le délai indiqué (limite d'AniList) |
+| « Base de données pas à jour », ou « Données invalides » / « Place invalide dans le top » en jeux vidéo ou Pokémon | relancez tout `supabase/schema.sql` (voir « Après une mise à jour de l'application ») |
 | « Les jeux vidéo ne sont pas encore activés » | seulement avec IGDB (variable `JEUX_SOURCE=igdb`, ou un ancien lien `/jeu/<nombre>`) : étape 7, fonction `jeux` déployée sous ce nom exact, secrets `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` renseignés |
 | « Wikidata ne répond pas » | rare et passager : réessayez un peu plus tard |
 | « IGDB ne répond pas » | secret Twitch périmé ou erroné : *Edge Functions › jeux › Logs*, puis un nouveau secret (étape 7, point 2) |

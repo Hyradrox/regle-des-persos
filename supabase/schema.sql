@@ -845,3 +845,17 @@ begin
   end loop;
 end;
 $$;
+
+-- =====================================================================================
+-- Version du schéma : le site la compare à la sienne (SCHEMA_VERSION, src/domain/rules.ts) et
+-- affiche « base à mettre à jour » si ce script n'a pas été relancé après une mise à jour.
+-- À augmenter (ici et dans le site) à chaque changement dont le site dépend.
+-- =====================================================================================
+create or replace function public.schema_version()
+returns integer
+language sql
+immutable
+set search_path = ''
+as $$ select 2 $$;
+revoke execute on function public.schema_version() from public, anon;
+grant execute on function public.schema_version() to authenticated;

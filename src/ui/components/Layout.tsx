@@ -6,6 +6,7 @@ import { onAniListWait } from '../../anilist/client';
 import { useSession } from '../../backend/context';
 import { isWideImage, type MenuSection } from '../../domain/profile';
 import { useCharacterTheme } from '../useCharacterTheme';
+import { useData } from '../useData';
 import { UniverseSwitch } from '../universe';
 import { Avatar, Loading } from './basics';
 
@@ -108,6 +109,19 @@ function AniListWait() {
   );
 }
 
+/** La base en ligne n'a pas reçu la dernière version de supabase/schema.sql : on le dit clairement. */
+function SchemaBanner() {
+  const { backend } = useSession();
+  const outdated = useData(() => backend.schemaOutdated(), [backend], { live: false });
+  if (!outdated.data) return null;
+  return (
+    <p className="demo-banner" role="status">
+      <strong>Base de données pas à jour</strong> : les jeux vidéo, les Pokémon et le Top 10 par sujet ne peuvent pas être enregistrés. L’administrateur doit relancer
+      le fichier <code>supabase/schema.sql</code> dans Supabase (SQL Editor, bouton Run) : rien n’est effacé.
+    </p>
+  );
+}
+
 function UpdateBanner() {
   const {
     needRefresh: [needRefresh],
@@ -207,7 +221,9 @@ export function Layout() {
           <p className="demo-banner">
             <strong>Mode démo</strong> : famille fictive, données gardées dans ce navigateur. Configurez Supabase pour jouer en vrai (voir le guide).
           </p>
-        ) : null}
+        ) : (
+          <SchemaBanner />
+        )}
         <Suspense fallback={<Loading />}>
           <Outlet />
         </Suspense>

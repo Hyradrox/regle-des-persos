@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readProfileExtras } from '../domain/profile';
-import { GameError, ERROR_MESSAGES, memberColor } from '../domain/rules';
+import { GameError, ERROR_MESSAGES, memberColor, SCHEMA_VERSION } from '../domain/rules';
 import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { Backend, LibraryInput } from './types';
 import { emitChange } from './events';
@@ -246,6 +246,13 @@ export class SupabaseBackend implements Backend {
   async setTopCharacters(characterIds: number[], universe: Universe = 'anime'): Promise<void> {
     // Anime : sans p_universe, pour rester compatible avec une base pas encore mise à jour.
     await this.rpc('set_top_characters', universe === 'anime' ? { p_ids: characterIds } : { p_ids: characterIds, p_universe: universe });
+  }
+
+  /** Compare la version de la base (`schema_version`, absente avant la version 2) à celle du site. */
+  async schemaOutdated(): Promise<boolean> {
+    const { data, error } = await this.client.rpc('schema_version');
+    if (error) return ['PGRST202', '42883'].includes(error.code ?? '');
+    return typeof data === 'number' && data < SCHEMA_VERSION;
   }
 
   // ---------- jeux vidéo (relais IGDB) ----------
