@@ -44,7 +44,7 @@ test('Pokémon : une équipe de 6, un légendaire, un fabuleux ; un Pokémon a u
   for (const name of ['Bulbizarre', 'Salamèche', 'Carapuce', 'Pikachu', 'Évoli', 'Ronflex']) {
     await search.fill(name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
     await grid.getByRole('button', { name: new RegExp(`^${name} n°`) }).click();
-    await expect(page.getByText(`${name} rejoint votre équipe !`)).toBeVisible();
+    await expect(page.getByText(`${name} rejoint votre équipe !`).last()).toBeVisible();
   }
   await expect(page.locator('.team-slot').nth(5)).toContainText('Ronflex');
   // Équipe complète : plus de Pokémon « normal ».
@@ -66,7 +66,8 @@ test('Pokémon : une équipe de 6, un légendaire, un fabuleux ; un Pokémon a u
   await expect(pika).toContainText('À Robin');
   await open(page, '/pokemon/2');
   await page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
-  await expect(page.getByText('Pikachu rejoint votre équipe !')).toBeVisible();
+  // (Le message de Robin peut encore être affiché : on vérifie l'équipe elle-même.)
+  await expect(page.locator('.team-slot').first()).toContainText('Pikachu');
 
   // La page de Robin, sujet Pokémon : son équipe.
   await open(page, '/membre/demo-0004-robin');
@@ -95,7 +96,7 @@ test('défilé : jeux vidéo (seulement ceux avec des personnages), puis Pokémo
   await open(page, '/defile');
   await expect(title).toHaveText('Pokémon Rouge et Bleu');
   await stage.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
-  await expect(page.getByText('Pikachu rejoint votre équipe !')).toBeVisible();
+  await expect(page.getByText('Pikachu rejoint votre équipe !').last()).toBeVisible();
   await expect(title).toHaveText('Pokémon Rouge et Bleu'); // on reste sur le jeu pour finir l'équipe
   await page.getByRole('button', { name: 'Jeu suivant' }).click();
   await expect(title).toHaveText('Pokémon Jaune');
@@ -113,7 +114,7 @@ test('tournoi et duels par sujet : Top 10 Pokémon à part ; on ne mise qu’un 
   await open(page, '/pokemon/1');
   for (const name of ['Salamèche', 'Carapuce']) {
     await page.locator('.poke-grid').getByRole('button', { name: new RegExp(`^${name} n°`) }).click();
-    await expect(page.getByText(`${name} rejoint votre équipe !`)).toBeVisible();
+    await expect(page.getByText(`${name} rejoint votre équipe !`).last()).toBeVisible();
   }
 
   await open(page, '/tournoi');
@@ -128,7 +129,7 @@ test('tournoi et duels par sujet : Top 10 Pokémon à part ; on ne mise qu’un 
   await switchTo(page, 'Alex');
   await open(page, '/pokemon/1');
   await page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
-  await expect(page.getByText('Pikachu rejoint votre équipe !')).toBeVisible();
+  await expect(page.getByText('Pikachu rejoint votre équipe !').last()).toBeVisible();
   await page.locator('.poke-grid li', { hasText: 'Salamèche' }).getByRole('link', { name: /Défier/ }).click();
   await expect(page.locator('main h1')).toHaveText('Lancer un défi');
   await expect(page.getByRole('group', { name: '2. Le Pokémon que vous misez' })).toContainText('Pikachu');
