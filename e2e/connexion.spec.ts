@@ -33,8 +33,15 @@ interface Calls {
   rpc: { name: string; body: Record<string, unknown> }[];
 }
 
+interface Extra {
+  /** Ligne de la table settings (null : table absente, ancienne base). */
+  settings?: Record<string, unknown> | null;
+  /** Réponse du relais des jeux vidéo (fonction « jeux »). */
+  jeux?: { status: number; body: unknown };
+}
+
 /** `schema` : version renvoyée par schema_version() ; null = fonction absente (base pas à jour). */
-async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, schema: number | null = 2): Promise<Calls> {
+async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, schema: number | null = 3, extra: Extra = {}): Promise<Calls> {
   const calls: Calls = { count: {}, rpc: [] };
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -58,6 +65,10 @@ async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, s
       return route.fulfill({ status: 204, headers: CORS });
     }
     if (url.pathname === '/rest/v1/profiles') return json(200, [{ id: USER_ID, display_name: 'lea', avatar_url: null, ...profile }]);
+    if (url.pathname === '/rest/v1/settings') {
+      return extra.settings === null ? json(404, { code: '42P01', message: 'relation "public.settings" does not exist' }) : json(200, [extra.settings ?? { games_source: 'wikidata' }]);
+    }
+    if (url.pathname === '/functions/v1/jeux' && extra.jeux) return json(extra.jeux.status, extra.jeux.body);
     if (url.pathname.startsWith('/rest/v1/')) return json(200, []);
     return json(404, { message: 'non simulé' });
   });
@@ -141,6 +152,59 @@ test('base pas à jour (schema.sql pas relancé) : un bandeau le dit, avec quoi 
   await expect(page.locator('main h1')).toHaveText('Bonjour lea');
   await expect(page.getByText('Base de données pas à jour')).toBeVisible();
   await expect(page.locator('main')).toContainText('supabase/schema.sql');
+});
+
+test('base d’une version précédente : le bandeau le dit aussi', async ({ page }) => {
+  await mockSupabase(page, {}, 2);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await expect(page.getByText('Base de données pas à jour')).toBeVisible();
+});
+
+test('administrateur : droit de trier, source des jeux avec test IGDB, sauvegarde', async ({ page }) => {
+  const calls = await mockSupabase(page, { is_admin: true, can_sort: false }, 3, { jeux: { status: 503, body: { error: 'igdb_non_configure' } } });
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await page.goto('./#/profil');
+  await page.getByRole('link', { name: 'Ouvrir l’administration' }).click();
+  await expect(page.locator('main h1')).toHaveText('Administration');
+  await expect(page.getByText('Aucun duel en cours.')).toBeVisible();
+  await expectAccessible(page);
+
+  // Case contrôlée par la base (simulée, qui ne change pas) : on clique au lieu de cocher.
+  await page.getByLabel(/^lea \(vous\)/).click();
+  await expect.poll(() => calls.rpc.find((c) => c.name === 'admin_set_can_sort')?.body).toEqual({ p_user: USER_ID, p_value: true });
+
+  // Test du relais : les secrets manquent → message qui dit quoi faire.
+  await page.getByRole('button', { name: 'Tester IGDB' }).click();
+  await expect(page.getByTestId('diagnostic-igdb')).toContainText('IGDB_CLIENT_ID');
+  // Passer à IGDB sans test réussi : confirmation demandée.
+  await page.getByLabel('IGDB (Twitch)').click();
+  await page.getByRole('button', { name: 'Passer à IGDB' }).click();
+  await expect.poll(() => calls.rpc.find((c) => c.name === 'set_games_source')?.body).toEqual({ p_source: 'igdb' });
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Télécharger la sauvegarde' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^regle-des-persos-sauvegarde-\d{4}-\d{2}-\d{2}\.json$/);
+  const { readFile } = await import('node:fs/promises');
+  const backup = JSON.parse(await readFile(await file.path(), 'utf8')) as { application: string; schemaVersion: number; tables: Record<string, unknown[]> };
+  expect(backup.application).toBe('regle-des-persos');
+  expect(backup.schemaVersion).toBe(3);
+  expect(backup.tables.profiles).toHaveLength(1);
+});
+
+test('sans être administrateur : pas de lien, et la page le refuse', async ({ page }) => {
+  await mockSupabase(page, { is_admin: false });
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await expect(page.getByRole('link', { name: 'Administration' })).toHaveCount(0);
+  await page.goto('./#/profil');
+  await expect(page.getByRole('link', { name: 'Ouvrir l’administration' })).toHaveCount(0);
+  await page.goto('./#/admin');
+  await expect(page.getByText('Réservé à l’administrateur de la famille.')).toBeVisible();
 });
 
 test('base à jour : pas de bandeau', async ({ page }) => {

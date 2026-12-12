@@ -399,3 +399,57 @@ describe('jeux vidéo et Pokémon', () => {
     await expect(rpc(C, 'set_top_size', [JEU + 5, 'x', 'https://images.igdb.com.pirate.example/x.jpg', 1])).rejects.toThrow('donnees_invalides');
   });
 });
+
+describe('administrateur : droit de trier, duel bloqué, source des jeux', () => {
+  const isAdmin = async (id: string) => (await db.pg.query<{ is_admin: boolean }>('select is_admin from public.profiles where id = $1', [id])).rows[0].is_admin;
+
+  it('personne n’est administrateur au départ, et personne ne peut se nommer lui-même', async () => {
+    expect(await isAdmin(A)).toBe(false);
+    await expect(as(A, (tx) => tx.query('update public.profiles set is_admin = true where id = $1', [A]))).rejects.toThrow(/permission denied/);
+    await expect(rpc(A, 'admin_set_can_sort', [B, true])).rejects.toThrow('reserve_admin');
+    await expect(rpc(A, 'set_games_source', ['igdb'])).rejects.toThrow('reserve_admin');
+    await expect(rpc(null, 'admin_set_can_sort', [B, true])).rejects.toThrow();
+  });
+
+  it('nommé en SQL (propriétaire du projet), il accorde et retire le droit de trier', async () => {
+    await db.pg.query('update public.profiles set is_admin = true where id = $1', [A]);
+    await rpc(A, 'admin_set_can_sort', [B, true]);
+    const canSort = async () => (await db.pg.query<{ can_sort: boolean }>('select can_sort from public.profiles where id = $1', [B])).rows[0].can_sort;
+    expect(await canSort()).toBe(true);
+    await rpc(A, 'admin_set_can_sort', [B, false]);
+    expect(await canSort()).toBe(false);
+    await expect(rpc(A, 'admin_set_can_sort', ['00000000-0000-4000-8000-000000000000', true])).rejects.toThrow('membre_introuvable');
+    // Toujours pas de raccourci pour les autres.
+    await expect(rpc(B, 'admin_set_can_sort', [B, true])).rejects.toThrow('reserve_admin');
+  });
+
+  it('il annule un duel bloqué : les personnages sont libérés, personne ne gagne', async () => {
+    await topSize(B, 9100, 1);
+    await claim(B, 9100, 9101);
+    await topSize(C, 9200, 1);
+    await claim(C, 9200, 9201);
+    const duel = await rpc<string>(B, 'create_duel', [C, 9101, 9201]);
+    await rpc(C, 'respond_duel', [duel, true]);
+    await rpc(B, 'report_duel', [duel, B]);
+    // C ne confirme jamais : le duel reste « à confirmer ».
+    await expect(rpc(B, 'admin_cancel_duel', [duel])).rejects.toThrow('reserve_admin');
+    await rpc(A, 'admin_cancel_duel', [duel]);
+    const { rows } = await db.pg.query<{ status: string; winner_id: string | null }>('select status, winner_id from public.duels where id = $1', [duel]);
+    expect(rows[0]).toEqual({ status: 'annule', winner_id: null });
+    expect((await owners()).find((o) => o.character_id === 9201)?.owner_id).toBe(C);
+    // Les personnages ne sont plus bloqués : C peut les remettre en jeu.
+    expect(await rpc<string>(C, 'create_duel', [B, 9201, 9101])).toBeTruthy();
+    await expect(rpc(A, 'admin_cancel_duel', [duel])).rejects.toThrow('etat_invalide');
+  });
+
+  it('il choisit la source des jeux vidéo pour toute la famille ; tout le monde la lit', async () => {
+    const read = async (sub: string) => (await as(sub, (tx) => tx.query<{ games_source: string }>('select games_source from public.settings'))).rows;
+    expect(await read(B)).toEqual([{ games_source: 'wikidata' }]);
+    await rpc(A, 'set_games_source', ['igdb']);
+    expect(await read(C)).toEqual([{ games_source: 'igdb' }]);
+    await expect(rpc(A, 'set_games_source', ['rawg'])).rejects.toThrow('donnees_invalides');
+    await expect(as(B, (tx) => tx.query(`update public.settings set games_source = 'wikidata'`))).rejects.toThrow(/permission denied/);
+    await expect(as(null, (tx) => tx.query('select * from public.settings'))).rejects.toThrow(/permission denied/);
+    await rpc(A, 'set_games_source', ['wikidata']);
+  });
+});

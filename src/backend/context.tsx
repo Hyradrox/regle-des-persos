@@ -4,7 +4,8 @@
  * - sinon : mode démo (famille fictive, données dans ce navigateur).
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { Me, Member } from '../types';
+import { setGameSource } from '../jeux/source';
+import type { FamilySettings, Me, Member } from '../types';
 import { DemoBackend, memoryStore, type KeyValueStore } from './demo';
 import { onDataChange } from './events';
 import type { Backend } from './types';
@@ -47,6 +48,8 @@ interface Session {
   /** Membre connecté (profil). */
   self: Member | undefined;
   memberById: Map<string, Member>;
+  /** Réglages de la famille (null : ancienne base). */
+  settings: FamilySettings | null;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -93,9 +96,11 @@ export function useSessionState(): [SessionState, () => void] {
           setState({ kind: 'signed-out', backend });
           return;
         }
-        const members = await backend.listMembers();
+        const [members, settings] = await Promise.all([backend.listMembers(), backend.settings().catch(() => null)]);
         if (!alive) return;
-        setState({ kind: 'signed-in', session: { backend, me, members, self: members.find((m) => m.id === me.id), memberById: new Map(members.map((m) => [m.id, m])) } });
+        // Source des jeux vidéo choisie par l'administrateur (avant d'afficher les écrans).
+        setGameSource(settings?.gamesSource);
+        setState({ kind: 'signed-in', session: { backend, me, members, self: members.find((m) => m.id === me.id), memberById: new Map(members.map((m) => [m.id, m])), settings } });
       } catch (error) {
         if (alive) setState({ kind: 'error', error });
       }

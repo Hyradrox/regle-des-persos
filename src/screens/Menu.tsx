@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useSession } from '../backend/context';
 import type { MenuSection } from '../domain/profile';
 import { Avatar, PageHeader } from '../ui/components/basics';
-import { SectionIcon, type IconName } from '../ui/components/Layout';
+import { Icon, SectionIcon, type IconName } from '../ui/components/Layout';
 import { UniverseSwitch } from '../ui/universe';
 
 const ITEMS: { to: string; label: string; text: string; icon: IconName; section: MenuSection }[] = [
@@ -51,6 +51,17 @@ export default function Menu() {
             </span>
           </Link>
         </li>
+        {self?.isAdmin ? (
+          <li>
+            <Link to="/admin" className="menu-card">
+              <Icon name="admin" />
+              <span>
+                <strong>Administration</strong>
+                <span className="small muted">Droit de trier, duels bloqués, jeux vidéo, sauvegarde.</span>
+              </span>
+            </Link>
+          </li>
+        ) : null}
       </ul>
     </>
   );

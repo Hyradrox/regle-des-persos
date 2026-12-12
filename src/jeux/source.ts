@@ -1,8 +1,9 @@
 /**
  * Source des jeux vidéo. Par défaut : Wikidata et Wikipédia (gratuit, sans compte ni clé). Ou
- * IGDB (plus complet, demande l'étape Twitch du guide, puis VITE_JEUX_SOURCE=igdb à la
- * publication). Un jeu garde sa source dans son adresse (« /jeu/Q123 » : Wikidata ; « /jeu/1942 » :
- * IGDB) : les personnages déjà réservés restent valables si l'on change de source.
+ * IGDB (plus complet, demande l'étape Twitch du guide) : l'administrateur la choisit dans la page
+ * Administration (réglage de la famille, lu au chargement de la session). Un jeu garde sa source
+ * dans son adresse (« /jeu/Q123 » : Wikidata ; « /jeu/1942 » : IGDB) : les personnages déjà
+ * réservés restent valables si l'on change de source.
  */
 import type { MediaCardInfo } from '../anilist/client';
 import type { Backend } from '../backend/types';
@@ -13,7 +14,18 @@ import { getWikidataGame, searchWikidataGames, snapshotPage, wikidataCharacters,
 
 export type GameSourceId = 'wikidata' | 'igdb';
 
-export const GAME_SOURCE: GameSourceId = String(import.meta.env.VITE_JEUX_SOURCE ?? '').trim() === 'igdb' ? 'igdb' : 'wikidata';
+/** Source à défaut de réglage de la famille (ancienne base, mode démo) : VITE_JEUX_SOURCE, sinon Wikidata. */
+export const BUILD_GAME_SOURCE: GameSourceId = String(import.meta.env.VITE_JEUX_SOURCE ?? '').trim() === 'igdb' ? 'igdb' : 'wikidata';
+
+let current: GameSourceId = BUILD_GAME_SOURCE;
+/** Source en cours (réglage de la famille). */
+export function gameSource(): GameSourceId {
+  return current;
+}
+/** Appelé au chargement de la session avec le réglage de la famille. */
+export function setGameSource(source: GameSourceId | null | undefined): void {
+  current = source ?? BUILD_GAME_SOURCE;
+}
 
 /** Classements proposés (le premier est celui de tout le monde). */
 export const GAME_SORTS: Record<GameSourceId, { id: string; label: string }[]> = {
@@ -51,7 +63,7 @@ export interface GameDetail extends MediaCardInfo {
 
 /** Source d'un jeu d'après sa clé (celle de l'adresse, pas forcément la source par défaut). */
 export function sourceOfKey(key: string): GameSourceId {
-  return parseGameKey(key)?.source ?? GAME_SOURCE;
+  return parseGameKey(key)?.source ?? gameSource();
 }
 
 const igdbCall = (backend: Backend) => (r: Parameters<Backend['jeux']>[0]) => backend.jeux(r);
@@ -60,12 +72,12 @@ const wdSort = (sort: string): WikidataSort => (sort === 'recents' ? 'recents' :
 
 /** Jeux classés, 50 par page (Explorer). */
 export function popularGames(backend: Backend, page: number, sort: string): Promise<{ items: MediaCardInfo[]; hasNext: boolean }> {
-  return GAME_SOURCE === 'igdb' ? igdbPopular(igdbCall(backend), page, igdbSort(sort)) : snapshotPage(page, wdSort(sort), false);
+  return gameSource() === 'igdb' ? igdbPopular(igdbCall(backend), page, igdbSort(sort)) : snapshotPage(page, wdSort(sort), false);
 }
 
 /** Jeux du défilé : seulement ceux qui ont des personnages. */
 export async function defileGames(backend: Backend, page: number, sort: string): Promise<{ items: MediaCardInfo[]; hasNext: boolean }> {
-  if (GAME_SOURCE === 'wikidata') return snapshotPage(page, wdSort(sort), true);
+  if (gameSource() === 'wikidata') return snapshotPage(page, wdSort(sort), true);
   const call = igdbCall(backend);
   const list = await igdbPopular(call, page, igdbSort(sort));
   const withChars = await gamesWithCharacters(
@@ -76,7 +88,7 @@ export async function defileGames(backend: Backend, page: number, sort: string):
 }
 
 export function searchGames(backend: Backend, q: string): Promise<MediaCardInfo[]> {
-  return GAME_SOURCE === 'igdb' ? igdbSearch(igdbCall(backend), q) : searchWikidataGames(q);
+  return gameSource() === 'igdb' ? igdbSearch(igdbCall(backend), q) : searchWikidataGames(q);
 }
 
 /** Fiche d'un jeu, d'après la clé de son adresse. */

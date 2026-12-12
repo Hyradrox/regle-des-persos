@@ -33,6 +33,11 @@ create table if not exists public.profiles (
 -- ne peut pas se l'accorder (seuls le pseudo et l'avatar sont modifiables, voir les droits plus bas).
 alter table public.profiles add column if not exists can_sort boolean not null default false;
 
+-- Administrateur de la famille : accorde le droit de trier, annule un duel bloqué, choisit la source
+-- des jeux vidéo, télécharge la sauvegarde. Désigné en SQL par le propriétaire du projet Supabase
+-- (docs/HEBERGEMENT.md) : personne ne peut se nommer lui-même depuis l'application.
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+
 -- Un profil pour chaque compte créé (pseudo provisoire : début de l'adresse e-mail).
 create or replace function public.handle_new_user()
 returns trigger
@@ -272,6 +277,17 @@ create table if not exists public.duels (
 );
 create index if not exists duels_status_idx on public.duels (status);
 create index if not exists duels_recent_idx on public.duels (updated_at desc);
+
+-- ---------------------------------------------------------------------------------------
+-- Réglages de la famille (une seule ligne), modifiés seulement par l'administrateur.
+-- ---------------------------------------------------------------------------------------
+create table if not exists public.settings (
+  id boolean primary key default true check (id),
+  games_source text not null default 'wikidata' check (games_source in ('wikidata', 'igdb')),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles (id) on delete set null
+);
+insert into public.settings (id) values (true) on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------------------
 -- Jeux vidéo et Pokémon (ajoutés après coup : ces lignes mettent aussi à jour une base existante,
@@ -779,13 +795,92 @@ end;
 $$;
 
 -- =====================================================================================
+-- Administration (réservée aux membres dont is_admin est vrai)
+-- =====================================================================================
+create or replace function public.require_admin()
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  u uuid := public.require_user();
+begin
+  if not exists (select 1 from public.profiles p where p.id = u and p.is_admin) then
+    raise exception 'reserve_admin';
+  end if;
+  return u;
+end;
+$$;
+
+-- Accorder ou retirer le droit de choisir l'ordre des anime.
+create or replace function public.admin_set_can_sort(p_user uuid, p_value boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public.require_admin();
+  if p_user is null or p_value is null then
+    raise exception 'donnees_invalides';
+  end if;
+  update public.profiles set can_sort = p_value where id = p_user;
+  if not found then
+    raise exception 'membre_introuvable';
+  end if;
+end;
+$$;
+
+-- Annuler un duel bloqué (proposé, en cours ou à confirmer) : les deux personnages sont libérés,
+-- personne ne gagne rien.
+create or replace function public.admin_cancel_duel(p_duel uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  d public.duels;
+begin
+  perform public.require_admin();
+  select * into d from public.duels where id = p_duel for update;
+  if not found then
+    raise exception 'duel_introuvable';
+  end if;
+  if d.status not in ('propose', 'en_cours', 'a_confirmer') then
+    raise exception 'etat_invalide';
+  end if;
+  update public.duels set status = 'annule', updated_at = now() where id = p_duel;
+end;
+$$;
+
+-- Source des jeux vidéo pour toute la famille : Wikidata (sans clé) ou IGDB (relais « jeux »).
+create or replace function public.set_games_source(p_source text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  u uuid := public.require_admin();
+begin
+  if p_source is null or p_source not in ('wikidata', 'igdb') then
+    raise exception 'donnees_invalides';
+  end if;
+  update public.settings set games_source = p_source, updated_at = now(), updated_by = u where id;
+end;
+$$;
+
+-- =====================================================================================
 -- Droits et sécurité au niveau des lignes (RLS)
 -- =====================================================================================
 do $$
 declare
   t text;
 begin
-  foreach t in array array['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters'] loop
+  foreach t in array array['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters', 'settings'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on table public.%I from anon, authenticated', t);
     execute format('grant select on table public.%I to authenticated', t);
@@ -814,6 +909,7 @@ create policy "liste_suppression" on public.library for delete to authenticated 
 -- Tops, personnages, listes Top 10, Top 10 personnages et duels : seulement par les fonctions ci-dessus.
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
 revoke execute on function public.require_user() from public, anon, authenticated;
+revoke execute on function public.require_admin() from public, anon, authenticated;
 revoke execute on function public.character_locked(integer) from public, anon, authenticated;
 revoke execute on function public.free_rank(uuid, integer, integer, integer) from public, anon, authenticated;
 revoke execute on function public.valid_image(text) from public, anon;
@@ -838,7 +934,10 @@ begin
     'public.cancel_duel(uuid)',
     'public.report_duel(uuid, uuid)',
     'public.confirm_duel(uuid, boolean)',
-    'public.set_top_characters(integer[], text)'
+    'public.set_top_characters(integer[], text)',
+    'public.admin_set_can_sort(uuid, boolean)',
+    'public.admin_cancel_duel(uuid)',
+    'public.set_games_source(text)'
   ] loop
     execute format('revoke execute on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);
@@ -856,6 +955,6 @@ returns integer
 language sql
 immutable
 set search_path = ''
-as $$ select 2 $$;
+as $$ select 3 $$;
 revoke execute on function public.schema_version() from public, anon;
 grant execute on function public.schema_version() to authenticated;

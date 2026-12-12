@@ -18,6 +18,7 @@ const PAGES: [string, string][] = [
   ['/famille', 'La famille'],
   ['/membre/demo-0002-sam', 'Sam'],
   ['/profil', 'Mon profil'],
+  ['/admin', 'Administration'],
   ['/page/inexistante', 'Page introuvable'],
   ['/jeu/7346', 'The Legend of Zelda: Breath of the Wild'],
   ['/jeu/Q17185964', 'The Legend of Zelda: Breath of the Wild'],

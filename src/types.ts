@@ -58,6 +58,8 @@ export interface Member {
   color: string;
   /** Peut choisir l'ordre des anime (Explorer, Défilé) ; sinon, les plus populaires d'abord. */
   canSort: boolean;
+  /** Administrateur de la famille (page Administration). */
+  isAdmin: boolean;
   /** Cadrage de l'avatar (point visé et zoom). */
   avatarFrame: AvatarFrame;
   banner: Banner | null;
@@ -141,6 +143,23 @@ export type GameId = 'smash' | 'fifa' | 'combat_anime' | 'mario_kart' | 'wii_spo
  * Duel : chacun mise un personnage ; la roue tire le jeu à l'acceptation ; on joue pour de vrai ;
  * l'un déclare le gagnant, l'autre confirme ; le gagnant prend le personnage du perdant.
  */
+/** Réglages de la famille, choisis par l'administrateur. */
+export interface FamilySettings {
+  /** Source des jeux vidéo : Wikidata (sans clé) ou IGDB (relais « jeux »). */
+  gamesSource: 'wikidata' | 'igdb';
+}
+
+/** Résultat du test du relais IGDB (page Administration). */
+export type JeuxDiagnostic = { ok: true; games: number } | { ok: false; code: 'absente' | 'secrets' | 'refus_supabase' | 'session' | 'twitch' | 'igdb' | 'injoignable' | 'demo' };
+
+/** Sauvegarde de toutes les données de la famille (fichier JSON). */
+export interface FamilyBackup {
+  application: 'regle-des-persos';
+  schemaVersion: number;
+  exportedAt: string;
+  tables: Record<string, unknown[]>;
+}
+
 export type DuelStatus = 'propose' | 'refuse' | 'annule' | 'en_cours' | 'a_confirmer' | 'termine';
 
 export interface Duel {

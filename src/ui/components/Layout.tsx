@@ -11,6 +11,7 @@ import { UniverseSwitch } from '../universe';
 import { Avatar, Loading } from './basics';
 
 const icons = {
+  admin: <path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.3 7.5 9.5 4.4-1.2 7.5-4.9 7.5-9.5V6zM9 12l2.2 2.2L15.5 10" />,
   home: <path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
   explore: (
     <>
@@ -61,7 +62,7 @@ const NAV: { to: string; label: string; icon: IconName; section: MenuSection; ma
   { to: '/liste', label: 'Ma liste', icon: 'list', section: 'liste', match: /^\/liste/, where: 'desktop' },
   { to: '/duels', label: 'Duels', icon: 'duels', section: 'duels', match: /^\/duels/, where: 'both' },
   { to: '/famille', label: 'Famille', icon: 'family', section: 'famille', match: /^\/(famille|membre)/, where: 'desktop' },
-  { to: '/menu', label: 'Menu', icon: 'menu', section: 'menu', match: /^\/(menu|explorer|anime|manga|tournoi|liste|famille|membre|profil)/, where: 'mobile' },
+  { to: '/menu', label: 'Menu', icon: 'menu', section: 'menu', match: /^\/(menu|explorer|anime|manga|tournoi|liste|famille|membre|profil|admin)/, where: 'mobile' },
 ];
 
 /** Icône d'une section, ou le personnage que le membre y a mis (Profil › Mon menu). */
@@ -211,6 +212,12 @@ export function Layout() {
             <span>{item.label}</span>
           </Link>
         ))}
+        {self?.isAdmin ? (
+          <Link to="/admin" className="nav-desktop" aria-current={location.pathname === '/admin' ? 'page' : undefined}>
+            <Icon name="admin" />
+            <span>Administration</span>
+          </Link>
+        ) : null}
         <Link to="/profil" className="nav-desktop nav-profile" aria-current={location.pathname === '/profil' ? 'page' : undefined}>
           <Avatar member={self} size={28} />
           <span>{self?.displayName ?? 'Mon profil'}</span>

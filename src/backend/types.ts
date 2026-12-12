@@ -5,7 +5,7 @@
  *   que Supabase n'est pas configuré et par les tests de bout en bout.
  * Les règles (personnage unique, duels) sont appliquées par la base en ligne, et reproduites en démo.
  */
-import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, LibraryStatus, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { AnimeTop, CharacterRef, Claim, Duel, FamilyBackup, FamilySettings, JeuxDiagnostic, LibraryEntry, LibraryStatus, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { JeuxRequest } from '../../supabase/functions/jeux';
 import type { Universe } from '../domain/universe';
 
@@ -49,6 +49,18 @@ export interface Backend {
   jeux(request: JeuxRequest): Promise<unknown>;
   /** Vrai si la base en ligne n'a pas reçu la dernière version de supabase/schema.sql. */
   schemaOutdated(): Promise<boolean>;
+
+  // Réglages et administration (les fonctions admin* et setGamesSource : administrateur seulement)
+  /** Réglages de la famille ; null si la base ne les a pas encore (ancienne version). */
+  settings(): Promise<FamilySettings | null>;
+  setGamesSource(source: FamilySettings['gamesSource']): Promise<void>;
+  adminSetCanSort(userId: string, value: boolean): Promise<void>;
+  /** Annule un duel bloqué (proposé, en cours ou à confirmer). */
+  adminCancelDuel(duelId: string): Promise<void>;
+  /** Essaie le relais IGDB et dit ce qui ne va pas. */
+  testJeux(): Promise<JeuxDiagnostic>;
+  /** Toutes les données de la famille, pour une sauvegarde. */
+  exportAll(): Promise<FamilyBackup>;
 
   /** Top 10 de tous les temps d'un sujet (les autres sujets ne changent pas). */
   setTopCharacters(characterIds: number[], universe?: Universe): Promise<void>;

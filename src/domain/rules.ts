@@ -9,9 +9,10 @@ export const TOP_SIZES: readonly TopSize[] = [1, 3, 5];
 export const RANKING_SIZE = 10;
 /**
  * Version attendue de supabase/schema.sql (`public.schema_version()`) : 2 = sujets jeux vidéo et
- * Pokémon, images de Wikipédia. À augmenter avec celle du script.
+ * Pokémon, images de Wikipédia ; 3 = administrateur, réglages de la famille. À augmenter avec celle
+ * du script.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** Images acceptées : AniList, IGDB, Wikipédia, PokéAPI (aussi vérifié par la base : `valid_image`). */
 export const IMAGE_PREFIXES: readonly string[] = [
   'https://s4.anilist.co/',
@@ -52,8 +53,11 @@ export const ERROR_MESSAGES: Record<string, string> = {
   univers_different: 'On ne mise que des personnages du même sujet (anime contre anime, jeu contre jeu, Pokémon contre Pokémon).',
   jeux_a_installer: 'Les jeux vidéo ne sont pas encore activés : suivez l’étape « Jeux vidéo » du guide (docs/HEBERGEMENT.md).',
   jeux_injoignable: 'Le relais des jeux vidéo ne répond pas : vérifiez votre connexion, ou qu’il est bien installé (guide, étape « Jeux vidéo »).',
+  jeux_refuse: 'Le relais des jeux vidéo refuse l’appel. Reconnectez-vous ; si ça continue, l’administrateur peut le tester dans la page Administration.',
   jeux_igdb: 'IGDB (la base des jeux vidéo) ne répond pas pour l’instant. Réessayez dans un moment.',
   jeux_indisponibles: 'Les jeux vidéo demandent le mode connecté (Supabase) : ils ne sont pas disponibles en démo.',
+  reserve_admin: 'Réservé à l’administrateur de la famille.',
+  membre_introuvable: 'Ce membre n’existe pas.',
   base_a_mettre_a_jour: 'La base en ligne doit être mise à jour : relancez supabase/schema.sql dans Supabase (SQL Editor, bouton Run).',
 };
 

@@ -38,14 +38,49 @@ describe('relais IGDB : seulement les demandes prévues', () => {
 
 describe('relais IGDB : serveur', () => {
   afterEach(() => vi.unstubAllGlobals());
-  const env = (k: string) => ({ IGDB_CLIENT_ID: 'id', IGDB_CLIENT_SECRET: 'secret' })[k];
-  const post = (body: unknown) => new Request('https://x/functions/v1/jeux', { method: 'POST', body: JSON.stringify(body) });
+  const SUPABASE = 'https://projet.supabase.co';
+  const env = (k: string) => ({ IGDB_CLIENT_ID: 'id', IGDB_CLIENT_SECRET: 'secret', SUPABASE_URL: SUPABASE })[k];
+  /** Jeton de session d'un membre (accepté par le faux service de connexion ci-dessous). */
+  const MEMBER = 'Bearer aaa.membre.ccc';
+  const post = (body: unknown, auth = MEMBER) => new Request('https://x/functions/v1/jeux', { method: 'POST', headers: { Authorization: auth, apikey: 'sb_publishable_x' }, body: JSON.stringify(body) });
+  /** Faux service de connexion de Supabase : seul MEMBER est un membre. */
+  const authServer = (url: string, init?: RequestInit) => {
+    if (!url.startsWith(`${SUPABASE}/auth/v1/user`)) return null;
+    const h = init?.headers as Record<string, string>;
+    expect(h.apikey).toBe('sb_publishable_x');
+    return h.Authorization === MEMBER ? new Response(JSON.stringify({ id: 'u1' })) : new Response('{}', { status: 401 });
+  };
+
+  it('réservé aux membres connectés : pas de jeton, la clé publique seule ou un faux jeton → 401', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => authServer(url, init) ?? new Response('[]')),
+    );
+    expect((await handle(new Request('https://x', { method: 'POST', body: '{}' }), env)).status).toBe(401);
+    expect((await handle(post({ op: 'jeu', id: 1 }, 'Bearer sb_publishable_x'), env)).status).toBe(401);
+    expect((await handle(post({ op: 'jeu', id: 1 }, 'Bearer faux.jeton.zzz'), env)).status).toBe(401);
+    expect((await handle(post({ op: 'jeu', id: 1 }), (k) => (k === 'SUPABASE_URL' ? undefined : env(k)))).status).toBe(401);
+  });
 
   it('clé absente : 503 (le site dit « à installer ») ; demande invalide : 400 ; préflight CORS', async () => {
-    expect((await handle(post({ op: 'jeu', id: 1 }), () => undefined)).status).toBe(503);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => authServer(url, init) ?? new Response('[]')),
+    );
+    expect((await handle(post({ op: 'jeu', id: 1 }), (k) => (k === 'SUPABASE_URL' ? SUPABASE : undefined))).status).toBe(503);
     expect((await handle(post({ op: 'brut' }), env)).status).toBe(400);
     const pre = await handle(new Request('https://x', { method: 'OPTIONS' }), env);
     expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
+
+  it('ID client ou secret refusés par Twitch : 502 « twitch_refuse » (dit à l’administrateur)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => authServer(url, init) ?? (url.startsWith('https://id.twitch.tv') ? new Response('{"message":"invalid client secret"}', { status: 403 }) : new Response('[]'))),
+    );
+    const res = await handle(post({ op: 'populaires', page: 1 }), (k) => (k === 'IGDB_CLIENT_SECRET' ? 'faux' : env(k)));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'twitch_refuse' });
   });
 
   it('demande un jeton Twitch une fois, le réutilise, et le renouvelle s’il est refusé', async () => {
@@ -54,6 +89,8 @@ describe('relais IGDB : serveur', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init: RequestInit) => {
+        const member = authServer(url, init);
+        if (member) return member;
         calls.push(url.split('?')[0]);
         if (url.startsWith('https://id.twitch.tv')) return new Response(JSON.stringify({ access_token: `t${calls.length}`, expires_in: 3600 }));
         igdbCalls += 1;

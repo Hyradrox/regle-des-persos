@@ -23,6 +23,9 @@ interface Api {
   confirm(duel: string, agree: boolean): Promise<unknown>;
   ranking(key: string, ids: [number, 'ANIME' | 'MANGA'][]): Promise<unknown>;
   topChars(ids: number[], universe?: 'anime' | 'jeux' | 'pokemon'): Promise<unknown>;
+  adminSort(target: Who, value: boolean): Promise<unknown>;
+  adminCancel(duel: string): Promise<unknown>;
+  setSource(source: string): Promise<unknown>;
 }
 
 interface Engine {
@@ -31,6 +34,8 @@ interface Engine {
   claimOf(character: number): Promise<{ owner: Who; rank: number | null; via: string } | null>;
   duelStatus(id: string): Promise<{ status: string; game: string | null }>;
   topCharsOf(who: Who): Promise<number[]>;
+  canSortOf(who: Who): Promise<boolean>;
+  gamesSource(): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -47,6 +52,8 @@ async function sqlEngine(): Promise<Engine> {
     [ids.B, 'b@x.fr'],
     [ids.C, 'c@x.fr'],
   ]);
+  // A est l'administrateur (nommé à la main dans la base, comme Abdel) ; Alex en mode démo.
+  await db.pg.query('update public.profiles set is_admin = true where id = $1', [ids.A]);
   const whoOf = (id: string) => (Object.keys(ids) as Who[]).find((k) => ids[k] === id) as Who;
   return {
     as(who) {
@@ -63,7 +70,18 @@ async function sqlEngine(): Promise<Engine> {
         confirm: (d, ok) => db.rpc(u, 'confirm_duel', [d, ok]),
         ranking: (key, list) => db.rpc(u, 'set_ranking', [key, JSON.stringify(media(list))]),
         topChars: (ids, universe) => db.rpc(u, 'set_top_characters', universe ? [ids, universe] : [ids]),
+        adminSort: (target, value) => db.rpc(u, 'admin_set_can_sort', [ids[target], value]),
+        adminCancel: (d) => db.rpc(u, 'admin_cancel_duel', [d]),
+        setSource: (source) => db.rpc(u, 'set_games_source', [source]),
       };
+    },
+    async canSortOf(who) {
+      const { rows } = await db.as(ids.B, (tx) => tx.query<{ can_sort: boolean }>('select can_sort from public.profiles where id = $1', [ids[who]]));
+      return rows[0].can_sort;
+    },
+    async gamesSource() {
+      const { rows } = await db.as(ids.B, (tx) => tx.query<{ games_source: string }>('select games_source from public.settings'));
+      return rows[0].games_source;
     },
     async topCharsOf(who) {
       const { rows } = await db.as(ids.B, (tx) => tx.query<{ character_id: number }>('select character_id from public.top_characters where user_id = $1 order by rank', [ids[who]]));
@@ -104,7 +122,16 @@ function demoEngine(): Engine {
         confirm: (d, ok) => act(who, () => backend.confirmDuel(d, ok)),
         ranking: (key, list) => act(who, () => backend.setRanking(key as never, media(list))),
         topChars: (ids, universe) => act(who, () => backend.setTopCharacters(ids, universe)),
+        adminSort: (target, value) => act(who, () => backend.adminSetCanSort(people[target].id, value)),
+        adminCancel: (d) => act(who, () => backend.adminCancelDuel(d)),
+        setSource: (source) => act(who, () => backend.setGamesSource(source as 'wikidata')),
       };
+    },
+    async canSortOf(who) {
+      return (await backend.listMembers()).find((m) => m.id === people[who].id)?.canSort ?? false;
+    },
+    async gamesSource() {
+      return (await backend.settings())?.gamesSource ?? '';
     },
     async topCharsOf(who) {
       return (await backend.topCharactersOf(people[who].id)).map((t) => t.characterId);
@@ -280,6 +307,39 @@ for (const [name, make] of [
       expect(new Set(await e.topCharsOf('A'))).toEqual(new Set([...before, pk(1, 25), pk(1, 1), JEU + 501]));
       // Listes Top 10 : jeux, jeux Pokémon.
       await expect(A.ranking('anime', [[JEU + 50, 'JEU' as never]])).rejects.toThrow('type_invalide');
+    });
+
+    it('administrateur : droit de trier, duel bloqué, source des jeux', async () => {
+      const A = e.as('A');
+      const B = e.as('B');
+      const C = e.as('C');
+      // Droit de choisir l'ordre : seul l'administrateur le donne ou le retire.
+      await expect(B.adminSort('B', true)).rejects.toThrow('reserve_admin');
+      await A.adminSort('B', true);
+      expect(await e.canSortOf('B')).toBe(true);
+      await A.adminSort('B', false);
+      expect(await e.canSortOf('B')).toBe(false);
+      // Duel bloqué entre deux autres membres : l'administrateur l'annule, chacun garde son perso.
+      await B.topSize(801, 1);
+      await B.claim(801, 8011);
+      await C.topSize(802, 1);
+      await C.claim(802, 8021);
+      const d = await B.duel('C', 8011, 8021);
+      await C.respond(d, true);
+      await expect(A.cancel(d)).rejects.toThrow('action_interdite');
+      await expect(C.adminCancel(d)).rejects.toThrow('reserve_admin');
+      await A.adminCancel(d);
+      expect((await e.duelStatus(d)).status).toBe('annule');
+      expect(await e.claimOf(8011)).toMatchObject({ owner: 'B' });
+      expect(await e.claimOf(8021)).toMatchObject({ owner: 'C' });
+      await expect(A.adminCancel(d)).rejects.toThrow('etat_invalide');
+      // Source des jeux vidéo, pour toute la famille.
+      expect(await e.gamesSource()).toBe('wikidata');
+      await expect(B.setSource('igdb')).rejects.toThrow('reserve_admin');
+      await expect(A.setSource('autre')).rejects.toThrow('donnees_invalides');
+      await A.setSource('igdb');
+      expect(await e.gamesSource()).toBe('igdb');
+      await A.setSource('wikidata');
     });
   });
 }

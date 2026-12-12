@@ -5,6 +5,8 @@
 | Site web | **GitHub Pages** : <https://hyradrox.github.io/regle-des-persos/> | sert l'application |
 | Anime, manga, personnages, images | **AniList** (API publique, sans clé) | interrogée directement par le navigateur |
 | Comptes et données de la famille | **Supabase** (offre Free) | base PostgreSQL : tops, listes, duels ; connexion |
+| Jeux vidéo | **Wikidata et Wikipédia** (sans clé) ; ou **IGDB** (Twitch, étape 7 facultative) | jeux et personnages |
+| Pokémon | **PokéAPI** (sans clé) | Pokémon et jeux Pokémon |
 
 **Oui, il faut une base Supabase** : les choix de chacun doivent être partagés (un personnage pris par l'un n'est plus disponible pour les autres) et protégés par une connexion. Sans Supabase, le site tourne en **mode démo** (famille fictive, données dans le navigateur).
 
@@ -59,29 +61,81 @@ Chaque compte reçoit automatiquement un profil, avec pour pseudo le début de l
 
 4. Relancez la publication : **Actions** › **Vérifier et déployer** › **Run workflow** (ou `gh workflow run deploy.yml -R Hyradrox/regle-des-persos`). Comptez environ 5 minutes.
 
-## Étape 6 : jouer
+## Étape 6 : nommer l'administrateur, puis jouer
 
-Ouvrez <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** demande l'adresse et le mot de passe : le mode démo a disparu. Sur téléphone, le navigateur propose d'**installer** l'application sur l'écran d'accueil.
+Un membre de la famille est **l'administrateur** : il a une page **Administration** dans l'application (lien dans **Mon profil**, dans le menu de gauche sur ordinateur et dans **Menu** sur téléphone). Il y donne ou retire le droit de choisir l'ordre des anime, annule les duels bloqués, choisit la source des jeux vidéo et télécharge une sauvegarde. Personne ne peut se nommer administrateur depuis le site : c'est fait une seule fois ici.
+
+1. **SQL Editor** › **New query**, collez en remplaçant l'adresse par celle du compte de l'administrateur (étape 4) :
+
+   ```sql
+   update public.profiles set is_admin = true, can_sort = true
+   where id = (select id from auth.users where email = 'adresse@de.ladministrateur')
+   returning display_name, is_admin, can_sort;
+   ```
+
+2. **Run**. Le résultat doit afficher **une ligne** avec `is_admin` et `can_sort` à `true`. S'il est vide (*Success. No rows returned*), l'adresse ne correspond à aucun compte : lancez la requête ci-dessous pour voir les adresses exactes, puis recommencez.
+
+   ```sql
+   select u.email, p.display_name, p.is_admin, p.can_sort
+   from public.profiles p join auth.users u on u.id = p.id
+   order by u.email;
+   ```
+
+3. L'administrateur recharge la page : **Mon profil** affiche « Vous êtes l'administrateur ».
+
+Si Supabase répond `column "is_admin" does not exist`, le script de l'étape 2 n'est pas à jour : relancez-le (« Après une mise à jour » plus bas), puis recommencez.
+
+Ouvrez ensuite <https://hyradrox.github.io/regle-des-persos/>. La page **Connexion** demande l'adresse et le mot de passe : le mode démo a disparu. Sur téléphone, le navigateur propose d'**installer** l'application sur l'écran d'accueil.
 
 ## Étape 7 (facultative) : passer les jeux vidéo sur IGDB
 
 Les trois sujets marchent tout de suite. Les **jeux vidéo** viennent par défaut de **Wikidata et Wikipédia** : gratuits, sans compte ni clé. Limites : seulement les jeux et personnages assez connus pour y figurer, et une image seulement quand le personnage a un article sur Wikipédia (en anglais).
 
-Pour plus de jeux et de portraits, vous pouvez passer sur **IGDB** (la base de jeux de Twitch), gratuite pour un usage non commercial, mais qui demande une clé et refuse les appels directs d'un navigateur. Un petit relais sur Supabase (une « Edge Function », gratuite) garde la clé et fait les appels. Comptez 15 minutes.
+Pour plus de jeux et de portraits, vous pouvez passer sur **IGDB** (la base de jeux de Twitch), gratuite pour un usage non commercial. Elle demande une clé et refuse les appels directs d'un navigateur : un petit relais sur Supabase (une « Edge Function », gratuite) garde la clé et fait les appels à la place du site. Comptez 15 minutes, sur ordinateur de préférence.
 
-1. **Compte Twitch** : créez un compte sur [twitch.tv](https://www.twitch.tv) (gratuit) et activez la **double authentification** (Paramètres › Sécurité et confidentialité) : Twitch l'exige pour les développeurs.
-2. **Application Twitch** : sur [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), **Enregistrer votre application** :
-   - Nom : `Regle des persos` (un nom libre) ;
-   - URL de redirection OAuth : `http://localhost` (IGDB ne s'en sert pas) ;
-   - Catégorie : **Website Integration** ; Type de client : **Confidentiel** ;
-   - **Créer**, puis **Gérer** : notez l'**ID client**, cliquez sur **Nouveau secret** et notez le **secret client**. Ne le collez jamais dans le site ni dans le dépôt.
-3. **Fonction Supabase** : dans votre projet Supabase, menu **Edge Functions** › **Deploy a new function** › **Via Editor**. Nom : `jeux` (exactement). Remplacez le contenu par celui du fichier [`supabase/functions/jeux/index.ts`](../supabase/functions/jeux/index.ts), puis **Deploy**. Laissez l'option de vérification du jeton (*Verify JWT*) activée : seuls les membres connectés peuvent s'en servir.
-4. **Secrets** : **Edge Functions** › **Secrets** (ou *Project Settings › Edge Functions*), ajoutez :
-   - `IGDB_CLIENT_ID` = l'ID client ;
-   - `IGDB_CLIENT_SECRET` = le secret client.
-5. **Basculer le site** : sur GitHub, dépôt › **Settings** › **Secrets and variables** › **Actions** › onglet **Variables** › **New repository variable** : nom `JEUX_SOURCE`, valeur `igdb`. Puis **Actions** › dernier « Déploiement » › **Re-run all jobs** (ou attendez la prochaine publication).
+**Ce qui reste secret** : le **secret client** Twitch. Il ne va que dans les secrets de Supabase (sous-étape 5) : jamais dans le site, ni dans GitHub, ni dans un message.
 
-Les personnages déjà réservés dans un jeu Wikidata restent à leur propriétaire : l'adresse d'un jeu garde sa source (`/jeu/Q…` pour Wikidata, `/jeu/<nombre>` pour IGDB), seuls l'Explorer, la recherche et le Défilé changent de source. Pour revenir à Wikidata : supprimez la variable `JEUX_SOURCE` et relancez le déploiement. Si un jour le secret change (Twitch › Gérer › Nouveau secret), mettez à jour `IGDB_CLIENT_SECRET`.
+1. **Compte Twitch avec double authentification**
+   - Créez un compte sur [twitch.tv](https://www.twitch.tv) (gratuit), ou connectez-vous.
+   - Activez la **double authentification** : avatar en haut à droite › **Paramètres** › **Sécurité et confidentialité** › **Activer l'authentification à deux facteurs** (numéro de téléphone, puis une application comme Google Authenticator ou Authy). Twitch la demande pour créer une application.
+
+2. **Enregistrer une application Twitch**
+   - Ouvrez [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps) et connectez-vous avec le même compte (acceptez les conditions de la console si Twitch les demande).
+   - Cliquez sur **Enregistrer votre application** (*Register Your Application*) et remplissez :
+     - **Nom** : un nom libre et unique sur Twitch, par exemple `regle-des-persos-famille` (s'il est déjà pris, ajoutez quelques chiffres) ;
+     - **URL de redirection OAuth** : `http://localhost`, puis **Ajouter** (IGDB ne s'en sert pas, mais le champ est obligatoire) ;
+     - **Catégorie** : **Website Integration** ;
+     - **Type de client** : **Confidentiel** (*Confidential*). C'est important : seul ce type donne un secret.
+   - Cochez la case anti-robot, puis **Créer**.
+
+3. **Noter l'ID client et créer le secret**
+   - Dans la liste des applications, cliquez sur **Gérer** (*Manage*) à côté de la vôtre.
+   - Copiez l'**ID client** (*Client ID*) dans un bloc-notes.
+   - Cliquez sur **Nouveau secret** (*New Secret*), confirmez, et copiez aussitôt le **secret client** : Twitch ne l'affiche qu'une fois. Si vous le perdez, recliquez sur **Nouveau secret** : l'ancien cesse alors de marcher, et il faudra mettre le nouveau à la sous-étape 5.
+
+4. **Créer le relais dans Supabase**
+   - Dans votre projet Supabase, menu de gauche **Edge Functions** › **Deploy a new function** › **Via Editor**.
+   - Effacez l'exemple affiché et collez **tout** le contenu du fichier [`supabase/functions/jeux/index.ts`](../supabase/functions/jeux/index.ts) (sur GitHub : bouton **Copy raw file**).
+   - Nom de la fonction, en bas : `jeux`, exactement (en minuscules, sans accent).
+   - **Deploy function**. Attendez la fin (quelques secondes).
+   - Ouvrez la fonction `jeux` › onglet **Details** (ou **Settings**) : **désactivez** l'option de vérification du jeton (*Verify JWT*, parfois *Enforce JWT verification* ou *Verify JWT with legacy secret*), puis **Save**. Le relais vérifie lui-même que l'appel vient d'un membre connecté de la famille : sinon il répond « non membre » sans appeler IGDB. Avec la vérification de Supabase activée, les nouvelles clés de connexion peuvent être refusées avant d'atteindre le relais.
+
+5. **Ranger l'ID et le secret dans Supabase**
+   - **Edge Functions** › **Secrets** (ou **Project Settings** › **Edge Functions** › **Secrets**).
+   - Ajoutez deux secrets, en recopiant les noms exactement :
+     - nom `IGDB_CLIENT_ID`, valeur : l'ID client ;
+     - nom `IGDB_CLIENT_SECRET`, valeur : le secret client.
+   - **Save**. Les espaces copiés par erreur au début ou à la fin sont ignorés.
+
+6. **Tester depuis l'application** : l'administrateur ouvre **Administration** › **Source des jeux vidéo** › **Tester IGDB**.
+   - « IGDB fonctionne : 50 jeux reçus » : tout est prêt.
+   - Sinon, le message dit quoi corriger : fonction introuvable (sous-étape 4, vérifiez le nom `jeux`), secrets manquants (sous-étape 5), refus de Supabase (désactivez *Verify JWT*, sous-étape 4), ID ou secret refusé par Twitch (sous-étape 3), ou connexion non reconnue (déconnectez-vous et reconnectez-vous). Corrigez, puis retestez : pas besoin de redéployer le site.
+
+7. **Basculer la famille sur IGDB** : toujours dans **Administration**, choisissez **IGDB (Twitch)**. C'est immédiat pour toute la famille (chacun voit le changement en rechargeant la page). Pour revenir en arrière : **Wikidata (sans compte)**, au même endroit.
+
+Les personnages déjà réservés dans un jeu Wikidata restent à leur propriétaire : l'adresse d'un jeu garde sa source (`/jeu/Q…` pour Wikidata, `/jeu/<nombre>` pour IGDB) ; seuls l'Explorer, la recherche et le Défilé changent de source. Si un jour le secret change (Twitch › **Gérer** › **Nouveau secret**), mettez à jour `IGDB_CLIENT_SECRET` (sous-étape 5), puis retestez.
+
+Sans base à jour (ancienne version du script), le choix de la source se fait encore à la publication : variable GitHub `JEUX_SOURCE` = `igdb` (**Settings** › **Secrets and variables** › **Actions** › **Variables**), puis relancer le déploiement. Le réglage de la page Administration a priorité sur cette variable.
 
 **Liste des jeux connus (Wikidata)** : l'Explorer et le Défilé partent des 900 jeux les plus connus, gardés dans `src/jeux/wikidata-jeux.json`. Pour la mettre à jour (nouveaux jeux) : `node scripts/jeux-wikidata.mjs` (une quinzaine de minutes), puis publier. La recherche, elle, trouve tous les jeux de Wikidata, sans attendre.
 
@@ -105,27 +159,10 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
   where email = 'adresse@du.membre';
   ```
 
-- **Laisser un membre choisir l'ordre des anime** (sinon : les plus populaires d'abord, pour tout le monde). Dans **SQL Editor**, avec l'adresse de son compte :
-
-  ```sql
-  update public.profiles set can_sort = true
-  where id = (select id from auth.users where email = 'adresse@du.membre')
-  returning display_name, can_sort;
-  ```
-
-  Le résultat doit afficher une ligne avec `can_sort` à `true`. S'il est vide (« Success. No rows returned »), l'adresse ne correspond à aucun compte : vérifiez-la avec la liste des membres et de leur droit :
-
-  ```sql
-  select u.email, p.display_name, p.can_sort
-  from public.profiles p join auth.users u on u.id = p.id
-  order by u.email;
-  ```
-
-  Dans l'application, la page **Mon profil** indique sous le bouton d'aperçu si le membre peut choisir l'ordre.
-
-  Ou dans **Table Editor** › `profiles` : cochez `can_sort` sur sa ligne. Pour retirer le droit : `false`. Le membre recharge la page pour voir le choix « Classement » (Explorer) et « Ordre » (Défilé › Réglages). Personne ne peut se l'accorder depuis le site.
-
-  Si Supabase répond `column "can_sort" does not exist`, le script n'a pas encore été relancé : faites d'abord « Après une mise à jour » ci-dessus.
+- **Laisser un membre choisir l'ordre des anime** (sinon : les plus populaires d'abord, pour tout le monde) : l'administrateur coche la case du membre dans **Administration** › **Choisir l'ordre des anime**. Le membre recharge la page pour voir « Classement » (Explorer) et « Ordre » (Défilé › Réglages) ; **Mon profil** lui indique s'il a le droit. Personne ne peut se l'accorder soi-même.
+- **Un duel bloqué** (un joueur ne répond plus) : l'administrateur l'annule dans **Administration** › **Duels en cours**. Aucun personnage ne change de main. La page signale les duels sans nouvelle depuis plus de 3 jours.
+- **Sauvegarde** : **Administration** › **Télécharger la sauvegarde** donne un fichier JSON avec toutes les données de la famille (profils, tops, listes, Tops 10, duels, réglages), sans adresse e-mail ni mot de passe. Faites-en une de temps en temps et gardez-la en lieu sûr. Le Supabase gratuit se met en pause après 7 jours sans visite : il ne perd rien (*Restore project* dans le tableau de bord), mais une copie rassure.
+- **Changer d'administrateur** : dans **SQL Editor**, `update public.profiles set is_admin = (id = (select id from auth.users where email = 'adresse@du.nouveau')) returning display_name, is_admin;` (le nouveau devient administrateur, les autres ne le sont plus).
 - **Ajouter un membre** : étape 4.
 - **Retirer un membre** : *Authentication › Users › … › Delete user*. Ses personnages redeviennent libres, ses listes et ses duels sont supprimés.
 - **Voir les données** : *Table Editor*.
@@ -153,6 +190,8 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | « Une erreur est survenue » sur une action | relancer `supabase/schema.sql` (étape 2), puis recharger la page |
 | « Trop de recherches d’un coup » | attendre le délai indiqué (limite d'AniList) |
 | « Base de données pas à jour », ou « Données invalides » / « Place invalide dans le top » en jeux vidéo ou Pokémon | relancez tout `supabase/schema.sql` (voir « Après une mise à jour de l'application ») |
-| « Les jeux vidéo ne sont pas encore activés » | seulement avec IGDB (variable `JEUX_SOURCE=igdb`, ou un ancien lien `/jeu/<nombre>`) : étape 7, fonction `jeux` déployée sous ce nom exact, secrets `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` renseignés |
+| « Les jeux vidéo ne sont pas encore activés » | seulement avec IGDB : l'administrateur lance **Administration › Tester IGDB**, qui dit quoi corriger (étape 7) ; en attendant, il remet **Wikidata (sans compte)** au même endroit |
+| « Le relais des jeux vidéo refuse l'appel » | se déconnecter puis se reconnecter ; si ça continue : *Verify JWT* désactivé sur la fonction `jeux` (étape 7, sous-étape 4) |
+| « Réservé à l'administrateur de la famille » | normal pour les autres membres ; pour l'administrateur : étape 6 pas encore faite |
 | « Wikidata ne répond pas » | rare et passager : réessayez un peu plus tard |
-| « IGDB ne répond pas » | secret Twitch périmé ou erroné : *Edge Functions › jeux › Logs*, puis un nouveau secret (étape 7, point 2) |
+| « IGDB ne répond pas » | secret Twitch périmé ou erroné : *Edge Functions › jeux › Logs*, puis un nouveau secret (étape 7, sous-étapes 3 et 5) |

@@ -103,6 +103,19 @@ export default function Profile() {
         Ordre des anime :{' '}
         {self?.canSort ? 'vous pouvez le choisir (Explorer › Classement, Défilé › Réglages).' : 'les plus populaires d’abord (le choix de l’ordre est accordé par l’administrateur).'}
       </p>
+      {self?.isAdmin ? (
+        <section className="card card-accent stack" aria-labelledby="admin-title">
+          <h2 id="admin-title" className="card-title">
+            Vous êtes l’administrateur
+          </h2>
+          <p className="small muted">Droit de choisir l’ordre, duels bloqués, source des jeux vidéo, sauvegarde de la famille.</p>
+          <p>
+            <Link className="btn btn-primary" to="/admin">
+              Ouvrir l’administration
+            </Link>
+          </p>
+        </section>
+      ) : null}
 
       <section className="card stack" aria-labelledby="pseudo-title">
         <h2 id="pseudo-title" className="card-title">

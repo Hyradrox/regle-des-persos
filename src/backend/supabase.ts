@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readProfileExtras } from '../domain/profile';
 import { GameError, ERROR_MESSAGES, memberColor, SCHEMA_VERSION } from '../domain/rules';
-import type { AnimeTop, Claim, Duel, DuelStatus, GameId, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { AnimeTop, Claim, Duel, DuelStatus, FamilyBackup, FamilySettings, GameId, JeuxDiagnostic, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { Backend, LibraryInput } from './types';
 import { emitChange } from './events';
 import type { JeuxRequest } from '../../supabase/functions/jeux';
@@ -23,7 +23,7 @@ export function toMember(r: Row): Member {
   const id = str(r.id);
   // can_sort, cadrage, bannière, menu : colonnes ajoutées plus tard ; absentes d'une ancienne base,
   // elles prennent leur valeur par défaut.
-  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id), canSort: r.can_sort === true, ...readProfileExtras(r) };
+  return { id, displayName: str(r.display_name), avatarUrl: (r.avatar_url as string | null) ?? null, color: memberColor(id), canSort: r.can_sort === true, isAdmin: r.is_admin === true, ...readProfileExtras(r) };
 }
 
 export function toClaim(r: Row): Claim {
@@ -255,13 +255,69 @@ export class SupabaseBackend implements Backend {
     return typeof data === 'number' && data < SCHEMA_VERSION;
   }
 
+  // ---------- réglages et administration ----------
+
+  async settings(): Promise<FamilySettings | null> {
+    const { data, error } = await this.client.from('settings').select('games_source').maybeSingle();
+    if (error || !data) return null;
+    return { gamesSource: (data as Row).games_source === 'igdb' ? 'igdb' : 'wikidata' };
+  }
+
+  async setGamesSource(source: FamilySettings['gamesSource']): Promise<void> {
+    await this.rpc('set_games_source', { p_source: source });
+  }
+
+  async adminSetCanSort(userId: string, value: boolean): Promise<void> {
+    await this.rpc('admin_set_can_sort', { p_user: userId, p_value: value });
+  }
+
+  async adminCancelDuel(duelId: string): Promise<void> {
+    await this.rpc('admin_cancel_duel', { p_duel: duelId });
+  }
+
+  async testJeux(): Promise<JeuxDiagnostic> {
+    const { data, error } = await this.client.functions.invoke('jeux', { body: { op: 'populaires', page: 1 } });
+    if (!error) return { ok: true, games: Array.isArray(data) ? data.length : 0 };
+    const context = (error as { context?: Response }).context;
+    const status = context?.status;
+    let code = '';
+    try {
+      code = String(((await context?.json()) as { error?: unknown } | undefined)?.error ?? '');
+    } catch {
+      /* réponse sans corps JSON */
+    }
+    if (status === 404) return { ok: false, code: 'absente' };
+    if (status === 503) return { ok: false, code: 'secrets' };
+    // 401 du relais lui-même : la session n'a pas été reconnue ; 401 de Supabase : « Verify JWT » activé.
+    if (status === 401) return { ok: false, code: code === 'non_membre' ? 'session' : 'refus_supabase' };
+    if (code === 'twitch_refuse') return { ok: false, code: 'twitch' };
+    if (status === undefined) return { ok: false, code: 'injoignable' };
+    return { ok: false, code: 'igdb' };
+  }
+
+  async exportAll(): Promise<FamilyBackup> {
+    const tables: Record<string, unknown[]> = {};
+    for (const t of ['profiles', 'anime_tops', 'claims', 'rankings', 'library', 'duels', 'top_characters', 'settings']) {
+      // Par paquets de 1 000 (limite d'une réponse de Supabase).
+      const rows: unknown[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await this.client.from(t).select('*').range(from, from + 999);
+        if (error) fail(error);
+        rows.push(...((data ?? []) as unknown[]));
+        if (!data || data.length < 1000) break;
+      }
+      tables[t] = rows;
+    }
+    return { application: 'regle-des-persos', schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), tables };
+  }
+
   // ---------- jeux vidéo (relais IGDB) ----------
 
   async jeux(request: JeuxRequest): Promise<unknown> {
     const { data, error } = await this.client.functions.invoke('jeux', { body: request });
     if (!error) return data;
     const status = (error as { context?: { status?: number } }).context?.status;
-    if (status === 401) throw new GameError('non_connecte');
+    if (status === 401) throw new GameError('jeux_refuse');
     // Fonction absente (404) ou clé IGDB pas encore renseignée (503).
     if (status === 404 || status === 503) throw new GameError('jeux_a_installer');
     if (status === undefined) throw new GameError('jeux_injoignable');

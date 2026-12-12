@@ -4,9 +4,9 @@
  * de supabase/schema.sql (mêmes codes d'erreur) ; tests/demo.test.ts vérifie les mêmes parties.
  */
 import { GAME_IDS } from '../domain/games';
-import { ACTIVE_DUEL, GameError, isAllowedImage, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, TOP_SIZES, validName } from '../domain/rules';
+import { ACTIVE_DUEL, GameError, isAllowedImage, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, SCHEMA_VERSION, TOP_SIZES, validName } from '../domain/rules';
 import { DEFAULT_FRAME, validBannerUrl, validFrame, validImageUrl, validMenuImages } from '../domain/profile';
-import type { AnimeTop, CharacterRef, Claim, Duel, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { AnimeTop, CharacterRef, Claim, Duel, FamilyBackup, FamilySettings, JeuxDiagnostic, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
 import { freePokemonRank, pokemonRankAllowed, TEAM_SIZE } from '../domain/pokemon';
@@ -15,9 +15,9 @@ import type { JeuxRequest } from '../../supabase/functions/jeux';
 
 export const DEMO_KEY = 'regle-des-persos:demo:v1';
 
-/** Alex peut choisir l'ordre des anime (comme le membre à qui l'administrateur l'accorde). */
-export const DEMO_MEMBERS: { id: string; email: string; name: string; canSort?: boolean }[] = [
-  { id: 'demo-0001-alex', email: 'alex@demo.local', name: 'Alex', canSort: true },
+/** Alex est l'administrateur et peut choisir l'ordre des anime. */
+export const DEMO_MEMBERS: { id: string; email: string; name: string; canSort?: boolean; isAdmin?: boolean }[] = [
+  { id: 'demo-0001-alex', email: 'alex@demo.local', name: 'Alex', canSort: true, isAdmin: true },
   { id: 'demo-0002-sam', email: 'sam@demo.local', name: 'Sam' },
   { id: 'demo-0003-charlie', email: 'charlie@demo.local', name: 'Charlie' },
   { id: 'demo-0004-robin', email: 'robin@demo.local', name: 'Robin' },
@@ -32,6 +32,9 @@ interface DemoState {
   library: LibraryEntry[];
   duels: Duel[];
   topCharacters?: { userId: string; entries: TopCharacter[] }[];
+  /** Droit de trier accordé ou retiré par l'administrateur (sinon : DEMO_MEMBERS). */
+  canSort?: Record<string, boolean>;
+  settings?: FamilySettings;
 }
 
 export interface KeyValueStore {
@@ -49,7 +52,7 @@ export function memoryStore(): KeyValueStore {
 function fresh(): DemoState {
   return {
     me: null,
-    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null, themeBackground: null, themeLevel: 1 })),
+    members: DEMO_MEMBERS.map((m) => ({ id: m.id, displayName: m.name, avatarUrl: null, color: memberColor(m.id), canSort: Boolean(m.canSort), isAdmin: Boolean(m.isAdmin), avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null, themeBackground: null, themeLevel: 1 })),
     tops: [],
     claims: [],
     rankings: [],
@@ -169,12 +172,15 @@ export class DemoBackend implements Backend {
   // ---------- membres ----------
 
   async listMembers(): Promise<Member[]> {
-    // Le droit de trier vient de DEMO_MEMBERS (et pas d'une ancienne démo enregistrée).
-    const canSort = (id: string) => Boolean(DEMO_MEMBERS.find((d) => d.id === id)?.canSort);
+    // Les droits viennent de DEMO_MEMBERS (et pas d'une ancienne démo enregistrée), sauf le droit
+    // de trier changé par l'administrateur.
+    const demo = (id: string) => DEMO_MEMBERS.find((d) => d.id === id);
+    const canSort = (id: string) => this.state.canSort?.[id] ?? Boolean(demo(id)?.canSort);
+    const isAdmin = (id: string) => Boolean(demo(id)?.isAdmin);
     // Une démo enregistrée avant la personnalisation : valeurs par défaut.
     return clone(
       [...this.state.members]
-        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, theme: m.theme ?? null, themeBackground: m.themeBackground ?? null, themeLevel: m.themeLevel ?? 1, canSort: canSort(m.id) }))
+        .map((m: Partial<Member> & Pick<Member, 'id' | 'displayName' | 'avatarUrl' | 'color'>) => ({ ...m, avatarFrame: m.avatarFrame ?? DEFAULT_FRAME, banner: m.banner ?? null, menuImages: m.menuImages ?? {}, theme: m.theme ?? null, themeBackground: m.themeBackground ?? null, themeLevel: m.themeLevel ?? 1, canSort: canSort(m.id), isAdmin: isAdmin(m.id) }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName)),
     );
   }
@@ -313,6 +319,61 @@ export class DemoBackend implements Backend {
   /** Démo : les règles sont dans le code, toujours à jour. */
   async schemaOutdated(): Promise<boolean> {
     return false;
+  }
+
+  // ---------- réglages et administration ----------
+
+  private requireAdmin(): string {
+    const u = this.uid();
+    if (!DEMO_MEMBERS.find((d) => d.id === u)?.isAdmin) throw new GameError('reserve_admin');
+    return u;
+  }
+
+  async settings(): Promise<FamilySettings | null> {
+    return clone(this.state.settings ?? { gamesSource: 'wikidata' });
+  }
+
+  async setGamesSource(source: FamilySettings['gamesSource']): Promise<void> {
+    this.requireAdmin();
+    if (source !== 'wikidata' && source !== 'igdb') throw new GameError('donnees_invalides');
+    this.state.settings = { gamesSource: source };
+    this.save();
+  }
+
+  async adminSetCanSort(userId: string, value: boolean): Promise<void> {
+    this.requireAdmin();
+    if (typeof value !== 'boolean') throw new GameError('donnees_invalides');
+    if (!this.state.members.some((m) => m.id === userId)) throw new GameError('membre_introuvable');
+    this.state.canSort = { ...this.state.canSort, [userId]: value };
+    this.save();
+  }
+
+  async adminCancelDuel(duelId: string): Promise<void> {
+    this.requireAdmin();
+    const d = this.duel(duelId);
+    if (!ACTIVE_DUEL.includes(d.status)) throw new GameError('etat_invalide');
+    Object.assign(d, { status: 'annule', updatedAt: this.now() });
+    this.save();
+  }
+
+  async testJeux(): Promise<JeuxDiagnostic> {
+    if (!String(import.meta.env.VITE_JEUX_API ?? '').trim()) return { ok: false, code: 'demo' };
+    try {
+      const games = await this.jeux({ op: 'populaires', page: 1 });
+      return { ok: true, games: Array.isArray(games) ? games.length : 0 };
+    } catch {
+      return { ok: false, code: 'injoignable' };
+    }
+  }
+
+  async exportAll(): Promise<FamilyBackup> {
+    const s = clone(this.state);
+    return {
+      application: 'regle-des-persos',
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      tables: { profiles: s.members, anime_tops: s.tops, claims: s.claims, rankings: s.rankings, library: s.library, duels: s.duels, top_characters: s.topCharacters ?? [], settings: [s.settings ?? { gamesSource: 'wikidata' }] },
+    };
   }
 
   // ---------- jeux vidéo ----------

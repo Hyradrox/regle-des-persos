@@ -21,6 +21,7 @@ const NotFound = lazy(() => import('./screens/NotFound'));
 const Defile = lazy(() => import('./screens/Defile'));
 const Tournoi = lazy(() => import('./screens/Tournoi'));
 const Menu = lazy(() => import('./screens/Menu'));
+const Admin = lazy(() => import('./screens/Admin'));
 const GamePage = lazy(() => import('./screens/jeux/GamePage'));
 const PokemonGamePage = lazy(() => import('./screens/pokemon/PokemonGamePage'));
 
@@ -63,6 +64,7 @@ const router = createHashRouter([
           { path: 'famille', element: <Family /> },
           { path: 'membre/:id', element: <MemberPage /> },
           { path: 'profil', element: <Profile /> },
+          { path: 'admin', element: <Admin /> },
           { path: '*', element: <NotFound /> },
         ],
       },

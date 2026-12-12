@@ -9,14 +9,13 @@ import { useSession } from '../../backend/context';
 import { gameKey, workPath } from '../../domain/universe';
 import { gameRef } from '../../jeux/client';
 import { GameCredit } from '../../jeux/Credit';
-import { defileGames, GAME_SORTS, GAME_SOURCE, SOURCE_NAME } from '../../jeux/source';
+import { defileGames, GAME_SORTS, gameSource, SOURCE_NAME } from '../../jeux/source';
 import type { Member, TopSize } from '../../types';
 import { EmptyState, ErrorBox, PageHeader, SkeletonGrid } from '../../ui/components/basics';
 import { useData } from '../../ui/useData';
 import { useGameCharacters } from '../../ui/useGameCharacters';
 import { PickStage, readJson, SizePicker, writeJson } from '../defile/common';
 
-const SORTS = GAME_SORTS[GAME_SOURCE];
 
 function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: MediaCardInfo; size: TopSize; memberById: Map<string, Member>; meId: string; onDone: () => void; onSkip: () => void }) {
   const chars = useGameCharacters(gameKey(game.id));
@@ -32,7 +31,7 @@ function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: Med
       memberById={memberById}
       meId={meId}
       thisWork="ce jeu"
-      source={SOURCE_NAME[GAME_SOURCE]}
+      source={SOURCE_NAME[gameSource()]}
       onDone={onDone}
       onSkip={onSkip}
     />
@@ -42,8 +41,8 @@ function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: Med
 export function GamesDefile() {
   const { backend, me, memberById, self } = useSession();
   const canSort = Boolean(self?.canSort);
-  const [chosen, setChosen] = useState<string>(() => readJson<string>('tri-jeux', SORTS[0].id));
-  const tri = canSort && SORTS.some((t) => t.id === chosen) ? chosen : SORTS[0].id;
+  const [chosen, setChosen] = useState<string>(() => readJson<string>('tri-jeux', GAME_SORTS[gameSource()][0].id));
+  const tri = canSort && GAME_SORTS[gameSource()].some((t) => t.id === chosen) ? chosen : GAME_SORTS[gameSource()][0].id;
   const [size, setSize] = useState<TopSize>(() => readJson<TopSize>('taille', 3));
   const [pageCount, setPageCount] = useState(1);
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:jeux:${me.id}`, []));
@@ -91,7 +90,7 @@ export function GamesDefile() {
                     setPageCount(1);
                   }}
                 >
-                  {SORTS.map((t) => (
+                  {GAME_SORTS[gameSource()].map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
                     </option>
@@ -131,7 +130,7 @@ export function GamesDefile() {
     return (
       <>
         {header}
-        <SkeletonGrid count={8} label={`Chargement depuis ${SOURCE_NAME[GAME_SOURCE]}…`} />
+        <SkeletonGrid count={8} label={`Chargement depuis ${SOURCE_NAME[gameSource()]}…`} />
       </>
     );
   }
@@ -180,7 +179,7 @@ export function GamesDefile() {
           <Link to="/tournoi">Fini de choisir ? Lancez le tournoi pour votre Top 10 de tous les temps →</Link>
         </p>
       ) : null}
-      <GameCredit source={GAME_SOURCE} />
+      <GameCredit source={gameSource()} />
     </>
   );
 }
