@@ -144,7 +144,7 @@ Sans base à jour (ancienne version du script), le choix de la source se fait en
 
 ## Après une mise à jour de l'application
 
-Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, les **jeux vidéo et Pokémon**, la page **Administration**, ou les **portraits des wikis de fans**), relancez le script : **SQL Editor** › **New query** › collez **tout** `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée (c'est vérifié par un test qui part de l'ancienne version avec des données : `tests/upgrade.test.ts`).
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, les **jeux vidéo et Pokémon**, la page **Administration**, les **portraits des wikis de fans**, ou les **avatars venant de Pokémon, des jeux et des wikis de fans**), relancez le script : **SQL Editor** › **New query** › collez **tout** `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée (c'est vérifié par un test qui part de l'ancienne version avec des données : `tests/upgrade.test.ts`).
 
 - Si Supabase affiche **« Potential issue detected »** ou **« destructive operations »** : c'est normal (le script remplace des règles et d'anciennes versions de fonctions, pas vos données) : cliquez sur **Run this query**.
 - Résultat attendu : *Success. No rows returned*. Si un message d'erreur rouge apparaît, rien n'a été changé : copiez le message pour le corriger.

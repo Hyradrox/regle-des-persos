@@ -24,7 +24,7 @@
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   display_name text not null check (char_length(btrim(display_name)) between 1 and 30),
-  avatar_url text check (avatar_url is null or (avatar_url ~ '^https://s4\.anilist\.co/[^\s"''<>]+$' and char_length(avatar_url) <= 500)),
+  avatar_url text, -- images autorisées : contrainte plus bas, après public.valid_image
   created_at timestamptz not null default now()
 );
 
@@ -63,7 +63,8 @@ insert into public.profiles (id, display_name)
 select id, left(coalesce(nullif(split_part(email, '@', 1), ''), 'Membre'), 30) from auth.users
 on conflict (id) do nothing;
 
--- Images : uniquement celles d'AniList (anime, manga), d'IGDB (jeux vidéo) et de PokéAPI (Pokémon).
+-- Images : uniquement celles d'AniList (anime, manga), d'IGDB, de Wikipédia et des wikis de fans
+-- Fandom (jeux vidéo, personnages) et de PokéAPI (Pokémon).
 create or replace function public.valid_image(u text)
 returns boolean
 language sql
@@ -167,6 +168,10 @@ alter table public.profiles add column if not exists menu_images jsonb check (me
 alter table public.profiles add column if not exists theme_url text check (theme_url is null or public.valid_image(theme_url));
 alter table public.profiles add column if not exists theme_bg_url text check (theme_bg_url is null or public.valid_image(theme_bg_url));
 alter table public.profiles add column if not exists theme_level smallint not null default 1 check (theme_level between 0 and 2);
+-- Avatar : toute image autorisée (AniList, Pokémon, jeux vidéo, wikis de fans), comme le thème.
+-- Les premières versions n'acceptaient qu'AniList : leur contrainte (même nom) est remplacée.
+alter table public.profiles drop constraint if exists profiles_avatar_url_check;
+alter table public.profiles add constraint profiles_avatar_url_check check (avatar_url is null or public.valid_image(avatar_url));
 
 -- ---------------------------------------------------------------------------------------
 -- Tops de personnages par anime
@@ -955,6 +960,6 @@ returns integer
 language sql
 immutable
 set search_path = ''
-as $$ select 4 $$;
+as $$ select 5 $$;
 revoke execute on function public.schema_version() from public, anon;
 grant execute on function public.schema_version() to authenticated;

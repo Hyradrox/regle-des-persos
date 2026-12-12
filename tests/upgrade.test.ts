@@ -38,7 +38,7 @@ beforeAll(async () => {
         await as(A, (tx) => tx.query(`insert into public.library (media_id, media_type, title, image, status) values (813, 'ANIME', 'Dragon Ball Z', $1, 'termine')`, [IMG]));
         await rpc(A, 'set_top_characters', [[246, 913]]);
         await rpc(A, 'create_duel', [B, 246, 40]);
-        await as(A, (tx) => tx.query(`update public.profiles set display_name = 'Abdel', theme_url = $1, theme_level = 2 where id = $2`, [IMG, A]));
+        await as(A, (tx) => tx.query(`update public.profiles set display_name = 'Abdel', avatar_url = $1, theme_url = $1, theme_level = 2 where id = $2`, [IMG, A]));
       },
     },
   );
@@ -57,8 +57,18 @@ describe('mise à jour depuis la version d’avant les sujets', () => {
       { character_id: 246, universe: 'anime' },
       { character_id: 913, universe: 'anime' },
     ]);
-    const me = await db.pg.query<{ display_name: string; theme_level: number }>('select display_name, theme_level from public.profiles where id = $1', [A]);
-    expect(me.rows[0]).toEqual({ display_name: 'Abdel', theme_level: 2 });
+    const me = await db.pg.query<{ display_name: string; avatar_url: string; theme_level: number }>('select display_name, avatar_url, theme_level from public.profiles where id = $1', [A]);
+    expect(me.rows[0]).toEqual({ display_name: 'Abdel', avatar_url: IMG, theme_level: 2 });
+  });
+
+  it('avatar : l’ancienne version n’acceptait qu’AniList ; maintenant aussi Pokémon et wikis de fans, jamais un autre site', async () => {
+    const fandom = 'https://static.wikia.nocookie.net/rezero/images/0/0b/Emilia.png/revision/latest/scale-to-width-down/600?cb=20240101';
+    for (const url of [ART, fandom, WIKI]) {
+      await db.as(B, (tx) => tx.query('update public.profiles set avatar_url = $1 where id = $2', [url, B]));
+      const { rows } = await db.pg.query<{ avatar_url: string }>('select avatar_url from public.profiles where id = $1', [B]);
+      expect(rows[0]?.avatar_url).toBe(url);
+    }
+    await expect(db.as(B, (tx) => tx.query(`update public.profiles set avatar_url = 'https://pistage.example/x.png' where id = $1`, [B]))).rejects.toThrow(/check constraint/);
   });
 
   it('jeux vidéo : top 3 avec une image de Wikipédia', async () => {

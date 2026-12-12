@@ -12,7 +12,7 @@ export const RANKING_SIZE = 10;
  * Pokémon, images de Wikipédia ; 3 = administrateur, réglages de la famille. À augmenter avec celle
  * du script.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 /** Images acceptées : AniList, IGDB, Wikipédia, PokéAPI (aussi vérifié par la base : `valid_image`). */
 export const IMAGE_PREFIXES: readonly string[] = [
   'https://s4.anilist.co/',
