@@ -380,18 +380,36 @@ export function withPortraits(items: CharacterNode[], portraits: Portrait[], fan
 // ---------- wikis de fans ----------
 
 /**
- * Indices pour trouver le wiki de fans d'un jeu : identifiants Fandom (P6262) du jeu et de sa série,
- * et leurs titres (anglais, sinon nom commun).
+ * Wikis de fans d'une œuvre d'après Wikidata (« Fandom article ID », P6262) : la fiche elle-même,
+ * puis ses parents : série (P179), œuvre d'origine (P144 : le manga ou le roman d'un anime),
+ * franchise (P8345). Avec les titres anglais de ces fiches, pour deviner le wiki à défaut.
  */
 export async function fandomLinks(q: number): Promise<{ ids: string[]; titles: string[] }> {
   const claims = async (entity: string, property: string) => (await cachedGet<{ claims?: Record<string, Claim[]> }>(WIKIDATA_API, { action: 'wbgetclaims', entity, property })).claims;
   const strings = (c: Record<string, Claim[]> | undefined) => (c?.P6262 ?? []).map((x) => x.mainsnak?.datavalue?.value).filter((v): v is string => typeof v === 'string');
-  const own = strings(await claims(`Q${q}`, 'P6262'));
-  const series = claimItems({ id: `Q${q}`, claims: await claims(`Q${q}`, 'P179') }, 'P179').slice(0, 2);
-  const inSeries = (await Promise.all(series.map((s) => claims(s, 'P6262')))).flatMap(strings);
-  const ents = await entities([...series, `Q${q}`], 'labels');
-  const titles = [...series, `Q${q}`].map((id) => ents.get(id)?.labels?.en?.value ?? ents.get(id)?.labels?.mul?.value).filter((t): t is string => Boolean(t));
-  return { ids: [...own, ...inSeries], titles };
+  const self = `Q${q}`;
+  const [own, series, basedOn, franchise] = await Promise.all([claims(self, 'P6262'), claims(self, 'P179'), claims(self, 'P144'), claims(self, 'P8345')]);
+  const parents = [
+    ...new Set([
+      ...claimItems({ id: self, claims: series }, 'P179').slice(0, 2),
+      ...claimItems({ id: self, claims: basedOn }, 'P144').slice(0, 2),
+      ...claimItems({ id: self, claims: franchise }, 'P8345').slice(0, 1),
+    ]),
+  ]
+    .filter((id) => id !== self)
+    .slice(0, 4);
+  // Un parent illisible n'empêche pas les autres.
+  const inParents = (await Promise.all(parents.map((id) => claims(id, 'P6262').catch(() => undefined)))).flatMap(strings);
+  const ents = await entities([...parents, self], 'labels');
+  const titles = [...parents, self].map((id) => ents.get(id)?.labels?.en?.value ?? ents.get(id)?.labels?.mul?.value).filter((t): t is string => Boolean(t));
+  return { ids: [...strings(own), ...inParents], titles };
+}
+
+/** Fiche Wikidata d'un anime ou d'un manga d'AniList (identifiants AniList : P8729, P8731). */
+export async function wikidataForAniList(type: 'ANIME' | 'MANGA', id: number): Promise<number | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const { ids } = await search(`haswbstatement:${type === 'ANIME' ? 'P8729' : 'P8731'}=${id}`, 1);
+  return ids[0] ? qNumber(ids[0]) : null;
 }
 
 /** Images du wiki de fans d'un jeu pour ces noms (`titles` : titres en plus pour deviner le wiki). */

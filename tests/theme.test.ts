@@ -60,6 +60,7 @@ describe('images liées à un personnage', () => {
 
   it('galerie : œuvres pour adultes exclues, images vérifiées', () => {
     const g = toGallery({
+      name: { full: 'Emilia', alternative: ['Emiria', '', null, 'Emilia'] },
       image: { large: 'https://s4.anilist.co/c.png' },
       media: {
         nodes: [
@@ -70,6 +71,9 @@ describe('images liées à un personnage', () => {
       },
     });
     expect(g.image).toBe('https://s4.anilist.co/c.png');
+    // Pour le wiki de fans : ses noms (sans vide ni doublon) et les titres de l'œuvre.
+    expect(g.names).toEqual(['Emilia', 'Emiria']);
+    expect(g.works[0].titles).toEqual(['Re:Zero']);
     expect(g.works.map((w) => w.id)).toEqual([1]);
     expect(g.works[0].scenes).toEqual([{ title: 'Episode 1', image: 'https://img1.ak.crunchyroll.com/i/a_full.jpg' }]);
   });

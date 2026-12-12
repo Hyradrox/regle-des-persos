@@ -153,7 +153,8 @@ export async function mockAniList(page: Page): Promise<{ requests: number }> {
     if (query.includes('Character(')) {
       // Images liées à un personnage (avatar, bannière).
       const id = Number(variables.id);
-      return json(route, { data: { Character: { id, image: { large: IMG(`character/large/${id}.png`) }, media: { nodes: GALLERY[id] ?? [] } } } });
+      const name = Object.values(CHARACTERS).flat().find((c) => c.id === id)?.name ?? null;
+      return json(route, { data: { Character: { id, name: { full: name, alternative: [] }, image: { large: IMG(`character/large/${id}.png`) }, media: { nodes: GALLERY[id] ?? [] } } } });
     }
     if (query.includes('s0: Media(')) {
       // Personnages de toutes les saisons d'un anime (une requête groupée, page 1 seulement).

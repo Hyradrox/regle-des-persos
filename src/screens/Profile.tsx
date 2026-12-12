@@ -44,10 +44,10 @@ export default function Profile() {
   const seen = new Set<string>();
   const characters = (claims.data ?? [])
     .filter((c) => inSubject(c.characterId) && !seen.has(c.characterImage) && Boolean(seen.add(c.characterImage)))
-    .map((c) => ({ id: c.characterId, name: c.characterName, image: c.characterImage, works: (claims.data ?? []).filter((w) => w.characterId === c.characterId).map((w) => ({ title: w.animeTitle, image: w.animeImage })) }));
+    .map((c) => ({ id: c.characterId, name: c.characterName, image: c.characterImage, works: (claims.data ?? []).filter((w) => w.characterId === c.characterId).map((w) => ({ id: w.animeId, title: w.animeTitle, image: w.animeImage })) }));
   // Personnage du thème (pour proposer ses autres images en fond), quel que soit le tri.
   const themeClaim = (claims.data ?? []).find((c) => c.characterImage === self?.theme);
-  const themeCharacter = themeClaim ? { id: themeClaim.characterId, name: themeClaim.characterName, image: themeClaim.characterImage, works: [{ title: themeClaim.animeTitle, image: themeClaim.animeImage }] } : null;
+  const themeCharacter = themeClaim ? { id: themeClaim.characterId, name: themeClaim.characterName, image: themeClaim.characterImage, works: [{ id: themeClaim.animeId, title: themeClaim.animeTitle, image: themeClaim.animeImage }] } : null;
   const ordered = [
     ...[...(topChars.data ?? [])]
       .filter((t) => inSubject(t.characterId))

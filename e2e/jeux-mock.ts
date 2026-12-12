@@ -72,6 +72,39 @@ function entity(id: string): unknown {
 
 const json = (route: Route, body: unknown) => route.fulfill({ status: 200, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify(body) });
 
+/** Fichiers du wiki One Piece simulé : portrait (infobox), scène large, icône et image trop petite (écartées). */
+const LUFFY_FILES: Record<string, [number, number]> = { 'Luffy_Infobox.png': [500, 700], 'Gear_5_Scene.png': [1920, 1080], 'Straw_Hat_Icon.png': [512, 512], 'Luffy_Small.png': [100, 100] };
+export const FANDOM_FILE = (f: string, width?: number) => `https://static.wikia.nocookie.net/onepiece/images/a/ab/${f}/revision/latest${width ? `/scale-to-width-down/${width}` : ''}?cb=20240101`;
+
+/** Wiki de fans de One Piece (deviné d'après le titre) : la page de Luffy et ses images. */
+function onePieceWiki(route: Route, p: URLSearchParams) {
+  if (p.get('action') === 'parse') {
+    const page = String(p.get('page'));
+    if (page !== 'Monkey D. Luffy') return json(route, { error: { code: 'missingtitle', info: 'The page you specified doesn\'t exist.' } });
+    return json(route, { parse: { title: page, images: ['Luffy_Infobox.png', 'Gear_5_Scene.png', 'Straw_Hat_Icon.png', 'Luffy_Small.png'] } });
+  }
+  const titles = String(p.get('titles')).split('|');
+  // Galeries de la page (« /Gallery ») : aucune.
+  if (!p.get('prop') && !p.get('meta')) return json(route, { query: { pages: Object.fromEntries(titles.map((t, i) => [String(-i - 1), { title: t, missing: '' }])) } });
+  if (p.get('prop') === 'imageinfo') {
+    const pages = titles.map((t, i) => {
+      const f = t.replace(/^File:/, '');
+      const [width, height] = LUFFY_FILES[f] ?? [0, 0];
+      return [String(-i - 1), { title: t.replace(/_/g, ' '), imageinfo: [{ url: FANDOM_FILE(f), thumburl: FANDOM_FILE(f, 600), width, height, mime: 'image/png' }] }];
+    });
+    return json(route, { query: { pages: Object.fromEntries(pages) } });
+  }
+  // Page du personnage : « Luffy Monkey D. » redirige vers « Monkey D. Luffy ».
+  const luffy = titles.find((t) => /luffy/i.test(t));
+  return json(route, {
+    query: {
+      redirects: luffy ? [{ from: luffy, to: 'Monkey D. Luffy' }] : [],
+      pages: luffy ? { '1': { title: 'Monkey D. Luffy', pageimage: 'Luffy_Infobox.png' } } : { '-1': { title: titles[0], missing: '' } },
+      general: { sitename: 'One Piece Wiki' },
+    },
+  });
+}
+
 export async function mockJeux(page: Page): Promise<void> {
   for (const host of ['https://upload.wikimedia.org/**', 'https://thumb.wikimedia.org/**']) {
     await page.route(host, (route) => route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PIXEL }));
@@ -101,6 +134,7 @@ export async function mockJeux(page: Page): Promise<void> {
   // Wikis de fans : zelda.fandom.com a un portrait de Ganon (absent de Wikipédia) ; les autres wikis n'existent pas.
   await page.route('https://*.fandom.com/**', (route) => {
     const u = new URL(route.request().url());
+    if (u.hostname === 'onepiece.fandom.com') return onePieceWiki(route, u.searchParams);
     if (u.hostname !== 'zelda.fandom.com') return route.fulfill({ status: 404, body: 'Not a valid community' });
     const titles = String(u.searchParams.get('titles')).split('|');
     return json(route, { query: { pages: Object.fromEntries(titles.map((t, i) => [String(i + 1), t === 'Ganon' ? { title: t, thumbnail: { source: FANDOM_GANON } } : { title: t, missing: '' }])) } });

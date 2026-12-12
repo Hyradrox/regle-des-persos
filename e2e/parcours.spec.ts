@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { GAMES } from '../src/domain/games';
 import { SCENE } from './anilist-mock';
 import { expectAccessible, open, start, switchTo } from './helpers';
+import { FANDOM_FILE } from './jeux-mock';
 
 test('top personnages : un personnage choisi n’est plus disponible pour les autres', async ({ page }) => {
   const stats = await start(page, 'Alex');
@@ -248,6 +249,33 @@ test('profil : thème d’après un personnage, autres images pour l’avatar, s
   await theme.getByRole('button', { name: /D’origine/ }).click();
   await expect(page.locator('.theme-backdrop')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--primary'))).toBe('');
+});
+
+test('profil : images du wiki de fans pour l’avatar (portrait d’abord) et la bannière (scènes larges d’abord)', async ({ page }) => {
+  await start(page, 'Charlie');
+  await open(page, '/anime/21');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: 'Prendre (n°1) Luffy Monkey D.' }).click();
+  await expect(page.getByText('Luffy Monkey D. est à vous !')).toBeVisible();
+  await open(page, '/profil');
+
+  // Avatar : le wiki One Piece (deviné d'après le titre) ; icône et image trop petite écartées.
+  const avatar = page.getByRole('region', { name: 'Avatar' });
+  await avatar.getByRole('button', { name: 'Luffy Monkey D.', exact: true }).click();
+  await expect(avatar.getByRole('heading', { name: 'Wiki de fans (2 images)' })).toBeVisible();
+  await expect(avatar.getByRole('link', { name: 'Monkey D. Luffy (nouvel onglet)' })).toHaveAttribute('href', 'https://onepiece.fandom.com/wiki/Monkey_D._Luffy');
+  await avatar.getByRole('button', { name: 'Image 1 de Luffy Monkey D. (wiki de fans)' }).click();
+  await expect(page.getByText('Image choisie : recadrez-la ci-dessous.')).toBeVisible();
+  await expect(page.locator('.topbar .avatar-photo img')).toHaveAttribute('src', FANDOM_FILE('Luffy_Infobox.png'));
+  await expectAccessible(page);
+
+  // Bannière : la scène large d'abord, en grand (1 200 px).
+  const banner = page.getByRole('region', { name: 'Bannière' });
+  await banner.getByLabel('Personnage').selectOption({ label: 'Luffy Monkey D.' });
+  await banner.getByRole('button', { name: 'Image 1 de Luffy Monkey D. (wiki de fans)' }).click();
+  await banner.getByRole('button', { name: 'Enregistrer la bannière' }).click();
+  await expect(page.getByText('Bannière enregistrée.')).toBeVisible();
+  await expect(page.locator('main > .profile-banner img')).toHaveAttribute('src', FANDOM_FILE('Gear_5_Scene.png', 1200));
 });
 
 test('profil : fond réglable, personnage dans le menu, aperçu de sa page comme la famille', async ({ page }) => {

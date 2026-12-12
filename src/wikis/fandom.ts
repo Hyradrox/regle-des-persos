@@ -33,6 +33,7 @@ export function wikiOf(fandomId: string): string | null {
 
 const compact = (s: string) =>
   s
+    .replace(/×/g, 'x') // « Spy × Family » → spy-x-family
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
@@ -48,7 +49,8 @@ export function wikiGuesses(title: string): string[] {
   const first = base.split(/\s+/)[0] ?? '';
   // Avec des tirets aussi : beaucoup de wikis d'anime s'écrivent ainsi (kimetsu-no-yaiba, spy-x-family).
   const hyphen = (t: string) => t.split(/\s+/).map(compact).filter(Boolean).join('-');
-  return [...new Set([compact(base), hyphen(base), compact(noNumber), compact(first)])].filter((w) => w.length >= 3 && WIKI.test(w) && !GENERIC.has(w));
+  // Un nom de wiki dépasse rarement 30 caractères : « rezerokarahajimeruisekaiseikatsu » n'existe pas.
+  return [...new Set([compact(base), hyphen(base), compact(noNumber), compact(first)])].filter((w) => w.length >= 3 && w.length <= 30 && WIKI.test(w) && !GENERIC.has(w));
 }
 
 /** Liste de candidats sans doublon : ceux de Wikidata d'abord, puis les devinés. */
@@ -221,29 +223,66 @@ export function nameVariants(name: string, others: string[] = []): string[] {
 }
 
 
-/** Page d'un personnage dans un wiki : le premier de ses noms qui y a une page (pas une homonymie ni une liste). */
-async function resolvePage(wiki: string, names: string[]): Promise<string | null> {
-  if (isDead(wiki)) return null;
-  let d: PagesAnswer;
+interface PageAnswer {
+  query?: PagesAnswer['query'] & {
+    pages?: Record<string, { title: string; missing?: string; pageimage?: string; pageprops?: Record<string, unknown> }>;
+    general?: { sitename?: string };
+  };
+}
+
+/**
+ * Page d'un personnage dans un wiki : le premier de ses noms qui y a une page (pas une homonymie
+ * ni une liste), avec son image principale et le nom du wiki (« Re:Zero Wiki »).
+ */
+async function resolvePage(wiki: string, names: string[]): Promise<{ page: string; main: string | null; sitename: string } | null> {
+  if (isDead(wiki) || !names.length) return null;
+  let d: PageAnswer;
   try {
-    d = await cachedGet<PagesAnswer>(`https://${wiki}.fandom.com/api.php`, { action: 'query', prop: 'pageprops', ppprop: 'disambiguation', redirects: '1', titles: names.join('|') });
+    d = await cachedGet<PageAnswer>(`https://${wiki}.fandom.com/api.php`, {
+      action: 'query',
+      prop: 'pageprops|pageimages',
+      ppprop: 'disambiguation',
+      piprop: 'name',
+      meta: 'siteinfo',
+      siprop: 'general',
+      redirects: '1',
+      titles: names.join('|'),
+    });
   } catch (e) {
     if (e instanceof WikidataError && e.missing) markDead(wiki);
     return null;
   }
   const normalized = new Map((d.query?.normalized ?? []).map((n) => [n.from, n.to]));
   const redirects = new Map((d.query?.redirects ?? []).map((n) => [n.from, n.to]));
-  const ok = new Set(
+  const pages = new Map(
     Object.values(d.query?.pages ?? {})
       .filter((p) => !('missing' in p) && !p.pageprops && !/^(list|lists|category|liste)\b/i.test(p.title) && !/\b(characters|personnages)$/i.test(p.title))
-      .map((p) => p.title),
+      .map((p) => [p.title, p.pageimage ?? null]),
   );
   for (const n of names) {
     const t = normalized.get(n) ?? n;
     const page = redirects.get(t) ?? t;
-    if (ok.has(page)) return page;
+    if (pages.has(page) && samePage(n, page)) return { page, main: pages.get(page) ?? null, sitename: d.query?.general?.sitename ?? '' };
   }
   return null;
+}
+
+/**
+ * Un wiki deviné parle bien de l'œuvre : les mots de son nom (« Re:Zero Wiki » → re, zero) sont
+ * tous dans l'un de ses titres. Évite un wiki homonyme qui aurait une page au même nom.
+ */
+export function wikiAboutWork(sitename: string, titles: string[]): boolean {
+  const name = words(sitename.replace(/\b(wiki|fandom|wikia|encyclopedia)\b/gi, ' ')).filter((w) => w.length > 1);
+  if (!name.length) return false;
+  return titles.some((t) => {
+    const all = new Set(words(t));
+    return name.every((w) => all.has(w));
+  });
+}
+
+/** Wiki déjà retenu pour cette œuvre (portraits d'un jeu, galerie d'un personnage), s'il y en a un. */
+export function chosenWiki(key: string): string | null {
+  return readChoice(key) ?? null;
 }
 
 export interface FandomImage {
@@ -261,32 +300,45 @@ interface ImagesAnswer {
 
 /** Fichiers à écarter : icônes, logos, drapeaux, signatures… */
 const NOT_A_PICTURE = /icon|logo|flag|symbol|signature|emblem|sprite|button|kanji|\.svg|\.gif/i;
+/** Au plus 50 images par personnage (limite des miniatures de l'API en un appel). */
+const MAX_IMAGES = 50;
 
-/** Toutes les images de la page d'un personnage et de sa galerie (« /Gallery »), assez grandes. */
-export async function pageImages(wiki: string, page: string): Promise<FandomImage[]> {
-  const d = await cachedGet<ImagesAnswer>(`https://${wiki}.fandom.com/api.php`, {
-    action: 'query',
-    generator: 'images',
-    titles: [page, `${page}/Gallery`, `${page}/Image Gallery`].join('|'),
-    gimlimit: '100',
-    prop: 'imageinfo',
-    iiprop: 'url|size|mime',
-    iiurlwidth: '600',
-  });
+const fileKey = (name: string) => name.replace(/^(file|fichier|image):/i, '').replace(/ /g, '_');
+
+/** Fichiers d'une page, dans l'ordre où ils y apparaissent (rien si la page n'existe pas). */
+async function pageFiles(wiki: string, page: string): Promise<string[]> {
+  const d = await cachedGet<{ parse?: { images?: string[] } }>(`https://${wiki}.fandom.com/api.php`, { action: 'parse', page, prop: 'images', redirects: '1' });
+  return d.parse?.images ?? [];
+}
+
+/**
+ * Images de la page d'un personnage et de sa galerie (« /Gallery », « /Image Gallery ») : son
+ * portrait (`main`) d'abord, puis dans l'ordre de la page ; assez grandes, sans icônes ni logos.
+ */
+export async function pageImages(wiki: string, page: string, main: string | null = null): Promise<FandomImage[]> {
+  const api = `https://${wiki}.fandom.com/api.php`;
+  // Galeries de la page qui existent (une seule question, gardée en cache comme les autres).
+  const subpages = [`${page}/Gallery`, `${page}/Image Gallery`];
+  const exists = await cachedGet<PagesAnswer>(api, { action: 'query', titles: subpages.join('|') }).catch(() => null);
+  const found = new Set(Object.values(exists?.query?.pages ?? {}).filter((p) => !('missing' in p)).map((p) => p.title));
+  const lists = await Promise.all([page, ...subpages.filter((p) => found.has(p))].map((p) => pageFiles(wiki, p).catch(() => [])));
+  const files = [...new Set([...(main ? [main] : []), ...lists.flat()].map(fileKey))].filter((f) => /\.(png|jpe?g|webp)$/i.test(f) && !NOT_A_PICTURE.test(f)).slice(0, MAX_IMAGES);
+  if (!files.length) return [];
+  const d = await cachedGet<ImagesAnswer>(api, { action: 'query', titles: files.map((f) => `File:${f}`).join('|'), prop: 'imageinfo', iiprop: 'url|size|mime', iiurlwidth: '600' });
+  const info = new Map(Object.values(d.query?.pages ?? {}).map((p) => [fileKey(p.title), p.imageinfo?.[0]]));
   const out: FandomImage[] = [];
-  const files = Object.values(d.query?.pages ?? {}).sort((a, b) => a.title.localeCompare(b.title));
   for (const f of files) {
-    const info = f.imageinfo?.[0];
-    if (!info || NOT_A_PICTURE.test(f.title) || !/^image\/(png|jpeg|webp)$/.test(info.mime ?? '')) continue;
-    const w = info.width ?? 0;
-    const h = info.height ?? 0;
+    const i = info.get(f);
+    if (!i || !/^image\/(png|jpeg|webp)$/.test(i.mime ?? '')) continue;
+    const w = i.width ?? 0;
+    const h = i.height ?? 0;
     if (w < 250 || h < 250) continue;
-    const url = w > 600 ? info.thumburl : info.url;
-    const large = w > 1200 ? info.thumburl?.replace('/scale-to-width-down/600', '/scale-to-width-down/1200') : info.url;
+    const url = w > 600 ? i.thumburl : i.url;
+    const large = w > 1200 ? i.thumburl?.replace('/scale-to-width-down/600', '/scale-to-width-down/1200') : i.url;
     if (!isAllowedImage(url) || !isAllowedImage(large)) continue;
     out.push({ url, large, wide: w >= 1.4 * h });
   }
-  return out.slice(0, 60);
+  return out;
 }
 
 export interface FandomGallery {
@@ -296,18 +348,19 @@ export interface FandomGallery {
 }
 
 /**
- * Images d'un personnage dans le wiki de son œuvre (`workKey` : même clé que pour les portraits,
- * pour garder le même wiki). Le wiki est le premier candidat qui a une page à l'un de ses noms.
+ * Images d'un personnage dans le wiki de fans de son œuvre (avatar, fond, bannière). `key` garde le
+ * wiki trouvé (une semaine) ; un wiki deviné n'est retenu que s'il porte le nom de l'œuvre
+ * (`workTitles`). Jamais d'erreur : au pire, rien.
  */
-export async function fandomGallery(workKey: string, list: WikiCandidate[], names: string[]): Promise<FandomGallery | null> {
-  const known = readChoice(workKey);
-  const tries = known ? [known] : list.map((c) => c.wiki).slice(0, 5);
-  for (const wiki of tries) {
-    const page = await resolvePage(wiki, names);
-    if (!page) continue;
-    if (!known) saveChoice(workKey, wiki);
-    const images = await pageImages(wiki, page).catch(() => []);
-    return images.length ? { wiki, page, images } : null;
+export async function fandomGallery(key: string, list: WikiCandidate[], names: string[], workTitles: string[] = []): Promise<FandomGallery | null> {
+  const known = readChoice(key);
+  const tries: WikiCandidate[] = known ? [{ wiki: known, sure: true }] : list.filter((c) => !isDead(c.wiki)).slice(0, 5);
+  for (const c of tries) {
+    const found = await resolvePage(c.wiki, names);
+    if (!found || (!c.sure && !wikiAboutWork(found.sitename, workTitles))) continue;
+    if (!known) saveChoice(key, c.wiki);
+    const images = await pageImages(c.wiki, found.page, found.main).catch(() => []);
+    return images.length ? { wiki: c.wiki, page: found.page, images } : null;
   }
   return null;
 }

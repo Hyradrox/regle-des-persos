@@ -10,7 +10,9 @@ import { characterGallery } from '../../anilist/gallery';
 import { autoMenu, clampFrame, DEFAULT_BANNER_Y, DEFAULT_FRAME, dragFrame, frameStyle, MENU_SECTIONS, ZOOM_MAX, type AvatarFrame, type Banner, type MenuImages, type MenuSection } from '../../domain/profile';
 import { pokemonImages } from '../../domain/pokemon';
 import { errorMessage } from '../../domain/rules';
-import { decodePokemonClaim, universeOf } from '../../domain/universe';
+import { decodePokemonClaim, gameKey, universeOf } from '../../domain/universe';
+import type { FandomImage } from '../../wikis/fandom';
+import { characterFanGallery, gameCharacterNames, type FanWork } from '../../wikis/galerie';
 import type { Member } from '../../types';
 import { useData } from '../useData';
 import { Avatar, ErrorBox, Loading } from './basics';
@@ -22,8 +24,8 @@ export interface CharacterChoice {
   id: number;
   name: string;
   image: string;
-  /** Œuvres où on l'a (jeux vidéo : leurs couvertures sont proposées comme autres images). */
-  works?: { title: string; image: string }[];
+  /** Œuvres où on l'a (jeux vidéo : leurs couvertures, et le wiki de fans du jeu). */
+  works?: { id: number; title: string; image: string }[];
 }
 
 function Slider({ id, label, value, min, max, onChange, unit = '%' }: { id: string; label: string; value: number; min: number; max: number; onChange: (v: number) => void; unit?: string }) {
@@ -253,11 +255,12 @@ export function MenuEditor({ images, characters, ordered, busy, onSave }: { imag
   );
 }
 
-function choice(url: string, label: string, selected: string | null, onPick: (url: string) => void) {
+/** Une image à choisir (`thumb` : image plus légère pour l'aperçu, si l'image choisie est grande). */
+function choice(url: string, label: string, selected: string | null, onPick: (url: string) => void, thumb?: string) {
   return (
     <li key={url}>
       <button type="button" aria-pressed={selected === url} onClick={() => onPick(url)}>
-        <img src={url} alt="" loading="lazy" />
+        <img src={thumb ?? url} alt="" loading="lazy" />
         <span className="sr-only">{label}</span>
       </button>
     </li>
@@ -292,7 +295,51 @@ function OtherGallery({ character, mode, selected, onPick }: { character: Charac
         {mode === 'avatar' ? ' Choisissez, puis recadrez.' : mode === 'banner' ? ' Placez-la ensuite de haut en bas.' : ''}
       </p>
       <ul className={`gallery${mode === 'banner' ? ' gallery-wide' : ''}`}>{unique.map((p) => choice(p.url, p.label, selected, onPick))}</ul>
+      {pokemon ? null : <GameFanImages character={character} mode={mode} selected={selected} onPick={onPick} />}
     </div>
+  );
+}
+
+/** Wiki de fans d'un personnage de jeu vidéo : ses noms anglais, puis le wiki de ses jeux. */
+function GameFanImages({ character, mode, selected, onPick }: { character: CharacterChoice; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+  const works: FanWork[] = (character.works ?? []).filter((w) => universeOf(w.id) === 'jeux').map((w) => ({ kind: 'jeu', key: gameKey(w.id), titles: [w.title] }));
+  const load = async () => characterFanGallery(character.id, await gameCharacterNames(character.id, character.name), works);
+  return <FanImages id={character.id} name={character.name} load={load} mode={mode} selected={selected} onPick={onPick} />;
+}
+
+/** Nombre d'images du wiki de fans montrées d'abord (les autres sur demande). */
+const FAN_FIRST = 12;
+
+/**
+ * Images du wiki de fans de l'œuvre (Fandom), chargées à part : jamais bloquantes, rien en cas
+ * d'échec. Avatar : son portrait d'abord ; bannière : les images larges d'abord, en grand.
+ */
+function FanImages({ id, name, load, mode, selected, onPick }: { id: number; name: string; load: () => Promise<{ wiki: string; page: string; images: FandomImage[] } | null>; mode: 'avatar' | 'background' | 'banner'; selected: string | null; onPick: (url: string) => void }) {
+  const fan = useData(() => load().catch(() => null), [id], { live: false });
+  const [all, setAll] = useState(false);
+  if (fan.data === undefined) return <p className="small muted" role="status">Recherche de {name} dans les wikis de fans…</p>;
+  if (!fan.data) return <p className="small muted">Pas d’autres images de {name} dans un wiki de fans.</p>;
+  const { wiki, page, images } = fan.data;
+  const ordered = mode === 'banner' ? [...images.filter((im) => im.wide), ...images.filter((im) => !im.wide)] : images;
+  const shown = all ? ordered : ordered.slice(0, FAN_FIRST);
+  const url = `https://${wiki}.fandom.com/wiki/${encodeURIComponent(page.replace(/ /g, '_'))}`;
+  return (
+    <>
+      <h4 className="small-title">Wiki de fans ({images.length} images)</h4>
+      <p className="small muted">
+        Images de la page{' '}
+        <a href={url} target="_blank" rel="noopener noreferrer">
+          {page} (nouvel onglet)
+        </a>{' '}
+        sur Fandom, droits réservés à leurs auteurs.{mode === 'avatar' ? ' Choisissez, puis recadrez.' : ''}
+      </p>
+      <ul className={`gallery${mode === 'banner' ? ' gallery-wide' : ''}`}>{shown.map((im, i) => choice(mode === 'avatar' ? im.url : im.large, `Image ${i + 1} de ${name} (wiki de fans)`, selected, onPick, im.url))}</ul>
+      {ordered.length > shown.length ? (
+        <button type="button" className="btn btn-secondary" onClick={() => setAll(true)}>
+          Voir les {ordered.length - shown.length} autres images
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -300,7 +347,9 @@ function AniListGallery({ character, mode, selected, onPick }: { character: Char
   const gallery = useData(() => characterGallery(character.id), [character.id], { live: false });
   if (gallery.error) return <ErrorBox error={gallery.error} onRetry={gallery.reload} />;
   if (!gallery.data) return <Loading label={`Images de ${character.name}…`} />;
-  const { works } = gallery.data;
+  const { works, names } = gallery.data;
+  const fanWorks: FanWork[] = works.map((w) => ({ kind: w.type, id: w.id, titles: w.titles }));
+  const fanImages = <FanImages id={character.id} name={character.name} load={() => characterFanGallery(character.id, names.length ? names : [character.name], fanWorks)} mode={mode} selected={selected} onPick={onPick} />;
   const banners = works.filter((w) => w.banner);
   const withScenes = works.filter((w) => w.scenes.length);
   if (mode !== 'banner') {
@@ -317,6 +366,7 @@ function AniListGallery({ character, mode, selected, onPick }: { character: Char
         </p>
         <ul className="gallery">{portraits.map((p) => choice(p.url, p.label, selected, onPick))}</ul>
         {banners.length ? <ul className="gallery gallery-wide">{banners.map((w) => choice(w.banner as string, `Bannière de ${w.title}`, selected, onPick))}</ul> : null}
+        {fanImages}
       </div>
     );
   }
@@ -343,6 +393,7 @@ function AniListGallery({ character, mode, selected, onPick }: { character: Char
         </>
       ) : null}
       {!banners.length && !withScenes.length ? <p className="small muted">AniList n’a pas de bannière ni de scène pour les œuvres de {character.name}.</p> : null}
+      {fanImages}
     </div>
   );
 }
