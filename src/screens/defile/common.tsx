@@ -1,11 +1,14 @@
 /**
- * Défilé, partie commune aux anime et aux jeux vidéo : la grille des personnages d'une œuvre, choisis
- * dans l'ordre ; dès que le top est complet, il est enregistré et l'œuvre suivante arrive toute seule.
+ * Défilé, partie commune aux anime et aux jeux vidéo : la grille des personnages d'une œuvre. On
+ * touche ses préférés dans l'ordre : le premier devient n°1, le suivant n°2… (5 au plus) ; toucher
+ * un personnage choisi l'enlève (les suivants remontent). « Valider » enregistre un top de la taille
+ * de la sélection (deux personnages : top 2), puis l'œuvre suivante arrive. Pas de taille à choisir
+ * avant.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '../../backend/context';
-import { errorMessage, TOP_SIZES } from '../../domain/rules';
+import { errorMessage, MAX_TOP_SIZE } from '../../domain/rules';
 import type { MediaRef, Member, TopSize } from '../../types';
 import { ErrorBox, MemberName, SkeletonGrid } from '../../ui/components/basics';
 import { useToast } from '../../ui/components/feedback';
@@ -13,7 +16,6 @@ import type { CharacterSource } from '../../ui/components/workControls';
 import { useData } from '../../ui/useData';
 
 const PREFIX = 'regle-des-persos:defile:';
-export const AUTO_DELAY_MS = 900;
 const ROLE: Record<string, string> = { MAIN: 'Principal', SUPPORTING: 'Secondaire', BACKGROUND: 'Figurant' };
 
 export function readJson<T>(key: string, fallback: T): T {
@@ -33,21 +35,6 @@ export function writeJson(key: string, value: unknown): void {
   }
 }
 
-/** Taille du top (1, 3 ou 5) pour chaque œuvre du défilé. */
-export function SizePicker({ size, onChange, what }: { size: TopSize; onChange: (s: TopSize) => void; what: string }) {
-  return (
-    <fieldset className="segmented segmented-compact">
-      <legend className="sr-only">Taille de mon top pour chaque {what}</legend>
-      {TOP_SIZES.map((s) => (
-        <span key={s} className="segment">
-          <input type="radio" name="defile-size" id={`defile-${s}`} checked={size === s} onChange={() => onChange(s)} />
-          <label htmlFor={`defile-${s}`}>Top {s}</label>
-        </span>
-      ))}
-    </fieldset>
-  );
-}
-
 export interface PickStageProps {
   /** Œuvre enregistrée avec le top (anime complet, jeu). */
   work: MediaRef;
@@ -63,24 +50,22 @@ export interface PickStageProps {
   /** Erreur avant les personnages (chaîne des saisons). */
   error?: unknown;
   onRetry?: () => void;
-  size: TopSize;
   memberById: Map<string, Member>;
   meId: string;
   /** « cet anime », « ce jeu ». */
   thisWork: string;
   source: string;
-  onDone: () => void;
+  /** Top enregistré, avec les personnages pris. */
+  onDone: (characters: number[]) => void;
   onSkip: () => void;
 }
 
-export function PickStage({ work, href, eyebrow, meta, backdrop, details, chars, extraMore, error, onRetry, size, memberById, meId, thisWork, source, onDone, onSkip }: PickStageProps) {
+export function PickStage({ work, href, eyebrow, meta, backdrop, details, chars, extraMore, error, onRetry, memberById, meId, thisWork, source, onDone, onSkip }: PickStageProps) {
   const { backend } = useSession();
   const toast = useToast();
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const characters = chars.characters;
   const ids = characters.map((c) => c.id);
@@ -88,25 +73,27 @@ export function PickStage({ work, href, eyebrow, meta, backdrop, details, chars,
   const shown = filter.trim() ? characters.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : characters;
   const free = characters.filter((c) => !claims.data?.has(c.id));
 
+  /** Top de la taille de la sélection, personnages aux places 1, 2… dans l'ordre touché. */
   const save = async (selection: number[]) => {
-    window.clearTimeout(timer.current);
-    if (busy) return;
+    if (busy || !selection.length) return;
     setBusy(true);
     try {
-      await backend.setTopSize(work, size);
-      let saved = 0;
-      for (const [i, id] of selection.entries()) {
+      await backend.setTopSize(work, selection.length as TopSize);
+      const saved: number[] = [];
+      for (const id of selection) {
         const c = characters.find((x) => x.id === id);
         if (!c) continue;
         try {
-          await backend.claimCharacter(work, { id: c.id, name: c.name, image: c.image }, i + 1);
-          saved += 1;
+          await backend.claimCharacter(work, { id: c.id, name: c.name, image: c.image }, saved.length + 1);
+          saved.push(c.id);
         } catch (e) {
           toast(`${c.name} : ${errorMessage(e)}`);
         }
       }
-      toast(saved ? `Top ${size} enregistré pour ${work.title} (${saved} perso${saved > 1 ? 's' : ''}).` : `Aucun personnage enregistré pour ${work.title}.`);
-      onDone();
+      // Un personnage pris entre-temps par quelqu'un d'autre : le top garde la taille de ceux enregistrés.
+      if (saved.length && saved.length < selection.length) await backend.setTopSize(work, saved.length as TopSize);
+      toast(saved.length ? `Top ${saved.length} enregistré pour ${work.title}.` : `Aucun personnage enregistré pour ${work.title}.`);
+      onDone(saved);
     } catch (e) {
       toast(errorMessage(e));
       setBusy(false);
@@ -115,14 +102,14 @@ export function PickStage({ work, href, eyebrow, meta, backdrop, details, chars,
 
   const toggle = (id: number) => {
     if (busy) return;
-    window.clearTimeout(timer.current);
-    const next = picked.includes(id) ? picked.filter((x) => x !== id) : picked.length < size ? [...picked, id] : picked;
-    setPicked(next);
-    // Top complet : enregistrement automatique, puis œuvre suivante.
-    if (next.length === size && !picked.includes(id)) timer.current = window.setTimeout(() => void save(next), AUTO_DELAY_MS);
+    if (!picked.includes(id) && picked.length >= MAX_TOP_SIZE) {
+      toast(`${MAX_TOP_SIZE} personnages au plus : touchez-en un choisi pour l’enlever.`);
+      return;
+    }
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < MAX_TOP_SIZE ? [...p, id] : p));
   };
 
-  const full = picked.length === size;
+  const count = picked.length;
 
   return (
     <section className="stage" aria-labelledby="stage-title">
@@ -140,13 +127,18 @@ export function PickStage({ work, href, eyebrow, meta, backdrop, details, chars,
 
       {details}
 
-      <div className="pick-progress" aria-live="polite">
+      <div className="pick-progress">
         <span className="pick-dots" aria-hidden="true">
-          {Array.from({ length: size }, (_, i) => (
-            <span key={i} className={i < picked.length ? 'dot-on' : undefined} />
+          {Array.from({ length: MAX_TOP_SIZE }, (_, i) => (
+            <span key={i} className={i < count ? 'dot-on' : undefined} />
           ))}
         </span>
-        <span>{full ? (busy ? 'Enregistrement…' : 'Top complet : enregistrement…') : size === 1 ? 'Touchez votre préféré.' : `Touchez vos ${size} préférés, dans l’ordre (${picked.length}/${size}).`}</span>
+        <span aria-live="polite">{busy ? 'Enregistrement…' : !count ? `Touchez vos préférés dans l’ordre : de 1 à ${MAX_TOP_SIZE} persos.` : count < MAX_TOP_SIZE ? `Top ${count} · prochain : n°${count + 1}` : `Top ${MAX_TOP_SIZE} complet`}</span>
+        {count && !busy ? (
+          <button type="button" className="btn btn-ghost btn-sm pick-clear" onClick={() => setPicked([])}>
+            Effacer<span className="sr-only"> la sélection</span>
+          </button>
+        ) : null}
       </div>
 
       {error || chars.error ? (
@@ -225,8 +217,8 @@ export function PickStage({ work, href, eyebrow, meta, backdrop, details, chars,
       {chars.ready && !free.length && characters.length ? <p className="notice">Tous ces personnages sont déjà pris : passez à la suite (ou défiez leurs propriétaires !).</p> : null}
 
       <div className="button-row stage-actions">
-        <button type="button" className="btn btn-primary" disabled={busy || !picked.length} onClick={() => void save(picked)}>
-          {full ? 'Enregistrer maintenant' : `Valider${picked.length ? ` (${picked.length})` : ''}`}
+        <button type="button" className="btn btn-primary" disabled={busy || !count} onClick={() => void save(picked)}>
+          {count ? `Valider le top ${count}` : 'Valider'}
         </button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onSkip}>
           Passer {thisWork}

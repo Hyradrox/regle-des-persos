@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { DEMO_MEMBERS, DemoBackend, memoryStore } from '../src/backend/demo';
 import { GAME_IDS } from '../src/domain/games';
+import type { TopSize } from '../src/types';
 import { createDb, type TestDb } from './helpers/pg';
 
 type Who = 'A' | 'B' | 'C';
@@ -26,6 +27,8 @@ interface Api {
   adminSort(target: Who, value: boolean): Promise<unknown>;
   adminCancel(duel: string): Promise<unknown>;
   setSource(source: string): Promise<unknown>;
+  rename(target: Who, name: string): Promise<unknown>;
+  deleteData(scope: string, universe: string, work: number | null, target: Who | null): Promise<Record<string, number>>;
 }
 
 interface Engine {
@@ -36,6 +39,7 @@ interface Engine {
   topCharsOf(who: Who): Promise<number[]>;
   canSortOf(who: Who): Promise<boolean>;
   gamesSource(): Promise<string>;
+  nameOf(who: Who): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -73,11 +77,17 @@ async function sqlEngine(): Promise<Engine> {
         adminSort: (target, value) => db.rpc(u, 'admin_set_can_sort', [ids[target], value]),
         adminCancel: (d) => db.rpc(u, 'admin_cancel_duel', [d]),
         setSource: (source) => db.rpc(u, 'set_games_source', [source]),
+        rename: (target, name) => db.rpc(u, 'admin_set_display_name', [ids[target], name]),
+        deleteData: (scope, universe, work, target) => db.rpc<Record<string, number>>(u, 'admin_delete_data', [scope, universe, work, target ? ids[target] : null]),
       };
     },
     async canSortOf(who) {
       const { rows } = await db.as(ids.B, (tx) => tx.query<{ can_sort: boolean }>('select can_sort from public.profiles where id = $1', [ids[who]]));
       return rows[0].can_sort;
+    },
+    async nameOf(who) {
+      const { rows } = await db.as(ids.B, (tx) => tx.query<{ display_name: string }>('select display_name from public.profiles where id = $1', [ids[who]]));
+      return rows[0].display_name;
     },
     async gamesSource() {
       const { rows } = await db.as(ids.B, (tx) => tx.query<{ games_source: string }>('select games_source from public.settings'));
@@ -111,7 +121,7 @@ function demoEngine(): Engine {
   return {
     as(who) {
       return {
-        topSize: (a, size) => act(who, () => backend.setTopSize(anime(a), size as 1 | 3 | 5)),
+        topSize: (a, size) => act(who, () => backend.setTopSize(anime(a), size as TopSize)),
         claim: (a, ch, rank = null) => act(who, () => backend.claimCharacter(anime(a), { id: ch, name: `Perso ${ch}`, image: IMG }, rank)),
         release: (ch) => act(who, () => backend.releaseCharacter(ch)),
         move: (ch, rank) => act(who, () => backend.moveCharacter(ch, rank)),
@@ -125,6 +135,9 @@ function demoEngine(): Engine {
         adminSort: (target, value) => act(who, () => backend.adminSetCanSort(people[target].id, value)),
         adminCancel: (d) => act(who, () => backend.adminCancelDuel(d)),
         setSource: (source) => act(who, () => backend.setGamesSource(source as 'wikidata')),
+        rename: (target, name) => act(who, () => backend.adminSetDisplayName(people[target].id, name)),
+        deleteData: (scope, universe, work, target) =>
+          act(who, async () => ({ ...(await backend.adminDeleteData({ scope, universe, workId: work, userId: target ? people[target].id : undefined } as never)) })),
       };
     },
     async canSortOf(who) {
@@ -132,6 +145,9 @@ function demoEngine(): Engine {
     },
     async gamesSource() {
       return (await backend.settings())?.gamesSource ?? '';
+    },
+    async nameOf(who) {
+      return (await backend.listMembers()).find((m) => m.id === people[who].id)?.displayName ?? '';
     },
     async topCharsOf(who) {
       return (await backend.topCharactersOf(people[who].id)).map((t) => t.characterId);
@@ -148,6 +164,9 @@ function demoEngine(): Engine {
   };
 }
 
+/** Comptes rendus par la suppression de tout Pokémon, comparés à la fin entre la base et la démo. */
+const wiped: Record<string, Record<string, number>> = {};
+
 for (const [name, make] of [
   ['base PostgreSQL', sqlEngine],
   ['mode démo', async () => demoEngine()],
@@ -161,7 +180,8 @@ for (const [name, make] of [
       const A = e.as('A');
       const B = e.as('B');
       await expect(A.claim(100, 1001)).rejects.toThrow('top_absent');
-      await expect(A.topSize(100, 2)).rejects.toThrow('rang_invalide');
+      await expect(A.topSize(100, 6)).rejects.toThrow('rang_invalide');
+      await expect(A.topSize(100, 0)).rejects.toThrow('rang_invalide');
       await A.topSize(100, 3);
       await A.claim(100, 1001);
       await A.claim(100, 1002);
@@ -184,6 +204,16 @@ for (const [name, make] of [
       expect(await e.claimOf(1001)).toBeNull();
       expect(await e.claimOf(1003)).toEqual({ owner: 'A', rank: 1, via: 'choix' });
       await expect(B.release(1003)).rejects.toThrow('pas_proprietaire');
+
+      // Version 7 : toute taille de 1 à 5 (top 2, top 4), le top grandit sans rien perdre.
+      await A.topSize(110, 2);
+      await A.claim(110, 1101);
+      await A.claim(110, 1102);
+      await expect(A.claim(110, 1103)).rejects.toThrow('top_plein');
+      await A.topSize(110, 4);
+      await A.claim(110, 1103);
+      await expect(A.claim(110, 1104, 5)).rejects.toThrow('rang_invalide');
+      expect([(await e.claimOf(1101))?.rank, (await e.claimOf(1102))?.rank, (await e.claimOf(1103))?.rank]).toEqual([1, 2, 3]);
     });
 
     it('duel complet : le gagnant prend le personnage du perdant', async () => {
@@ -273,38 +303,39 @@ for (const [name, make] of [
       await A.topSize(JEU + 50, 1);
       await A.claim(JEU + 50, JEU + 501);
       await expect(A.claim(JEU + 50, 501)).rejects.toThrow('donnees_invalides');
-      // Pokémon : une équipe de 6, puis la place 7 (légendaire) et la place 8 (fabuleux).
-      await expect(A.topSize(PK + 1, 3)).rejects.toThrow('rang_invalide');
-      await A.topSize(PK + 1, 6);
-      for (const s of [1, 4, 7, 25, 133, 143]) await A.claim(PK + 1, pk(1, s));
-      await expect(A.claim(PK + 1, pk(1, 6))).rejects.toThrow('top_plein');
-      await A.claim(PK + 1, pk(1, 150));
-      expect(await e.claimOf(pk(1, 150))).toMatchObject({ owner: 'A', rank: 7 });
-      await expect(A.claim(PK + 1, pk(1, 144))).rejects.toThrow('top_plein');
-      await expect(A.move(pk(1, 150), 2)).rejects.toThrow('rang_invalide');
-      await B.topSize(PK + 1, 6);
-      await expect(B.claim(PK + 1, pk(1, 151), 1)).rejects.toThrow('place_pokemon');
-      await B.claim(PK + 1, pk(1, 151));
-      expect(await e.claimOf(pk(1, 151))).toMatchObject({ owner: 'B', rank: 8 });
-      await expect(B.claim(PK + 1, pk(1, 25))).rejects.toThrow('deja_pris');
-      await expect(B.claim(PK + 1, pk(2, 26))).rejects.toThrow('donnees_invalides');
+      // Pokémon : une équipe de 6, légendaires et fabuleux compris ; seulement dans les jeux proposés.
+      await expect(A.topSize(PK + 7, 3)).rejects.toThrow('rang_invalide');
+      await expect(A.topSize(PK + 1, 6)).rejects.toThrow('jeu_retire'); // Rouge et Bleu
+      await A.topSize(PK + 7, 6);
+      for (const s of [1, 4, 150, 151, 144, 25]) await A.claim(PK + 7, pk(7, s));
+      expect(await e.claimOf(pk(7, 150))).toMatchObject({ owner: 'A', rank: 3 });
+      await expect(A.claim(PK + 7, pk(7, 6))).rejects.toThrow('top_plein');
+      await expect(A.move(pk(7, 150), 7)).rejects.toThrow('rang_invalide');
+      await A.move(pk(7, 150), 1);
+      expect(await e.claimOf(pk(7, 1))).toMatchObject({ owner: 'A', rank: 3 });
+      await B.topSize(PK + 7, 6);
+      await expect(B.claim(PK + 7, pk(7, 145), 7)).rejects.toThrow('place_pokemon');
+      await B.claim(PK + 7, pk(7, 145));
+      expect(await e.claimOf(pk(7, 145))).toMatchObject({ owner: 'B', rank: 1 });
+      await expect(B.claim(PK + 7, pk(7, 25))).rejects.toThrow('deja_pris');
+      await expect(B.claim(PK + 7, pk(10, 26))).rejects.toThrow('donnees_invalides');
       // Duel : un seul sujet ; le Pokémon gagné arrive dans le même jeu (équipe créée au besoin).
       await B.topSize(700, 1);
       await B.claim(700, 7001);
-      await expect(A.duel('B', pk(1, 25), 7001)).rejects.toThrow('univers_different');
-      await C.topSize(PK + 4, 6);
-      await C.claim(PK + 4, pk(4, 245));
-      const d = await C.duel('A', pk(4, 245), pk(1, 150));
+      await expect(A.duel('B', pk(7, 25), 7001)).rejects.toThrow('univers_different');
+      await C.topSize(PK + 10, 6);
+      await C.claim(PK + 10, pk(10, 245));
+      const d = await C.duel('A', pk(10, 245), pk(7, 150));
       await A.respond(d, true);
       await C.report(d, 'C');
       await A.confirm(d, true);
-      expect(await e.claimOf(pk(1, 150))).toEqual({ owner: 'C', rank: 7, via: 'duel' });
+      expect(await e.claimOf(pk(7, 150))).toEqual({ owner: 'C', rank: 1, via: 'duel' });
       // Un Top 10 de tous les temps par sujet.
       const before = await e.topCharsOf('A');
-      await A.topChars([pk(1, 25), pk(1, 1)], 'pokemon');
+      await A.topChars([pk(7, 25), pk(7, 1)], 'pokemon');
       await A.topChars([JEU + 501], 'jeux');
-      await expect(A.topChars([pk(1, 25), JEU + 501], 'pokemon')).rejects.toThrow('donnees_invalides');
-      expect(new Set(await e.topCharsOf('A'))).toEqual(new Set([...before, pk(1, 25), pk(1, 1), JEU + 501]));
+      await expect(A.topChars([pk(7, 25), JEU + 501], 'pokemon')).rejects.toThrow('donnees_invalides');
+      expect(new Set(await e.topCharsOf('A'))).toEqual(new Set([...before, pk(7, 25), pk(7, 1), JEU + 501]));
       // Listes Top 10 : jeux, jeux Pokémon.
       await expect(A.ranking('anime', [[JEU + 50, 'JEU' as never]])).rejects.toThrow('type_invalide');
     });
@@ -341,5 +372,48 @@ for (const [name, make] of [
       expect(await e.gamesSource()).toBe('igdb');
       await A.setSource('wikidata');
     });
+
+    it('administrateur : pseudo d’un membre, suppression des données', async () => {
+      const A = e.as('A');
+      const B = e.as('B');
+      const C = e.as('C');
+      await expect(B.rename('C', 'Chef')).rejects.toThrow('reserve_admin');
+      await expect(A.rename('C', '   ')).rejects.toThrow('nom_invalide');
+      await A.rename('C', ' Robin ');
+      expect(await e.nameOf('C')).toBe('Robin');
+
+      // Une œuvre d'un membre : son top et ses personnages ; le duel qui en mettait un en jeu est annulé.
+      await B.topSize(901, 3);
+      await B.claim(901, 9011);
+      await B.claim(901, 9012);
+      await C.topSize(901, 1);
+      await C.claim(901, 9013);
+      await C.topSize(902, 1);
+      await C.claim(902, 9021);
+      const d = await B.duel('C', 9012, 9021);
+      await expect(B.deleteData('oeuvre', 'anime', 901, 'B')).rejects.toThrow('reserve_admin');
+      await expect(A.deleteData('oeuvre', 'pokemon', 901, null)).rejects.toThrow('donnees_invalides');
+      await expect(A.deleteData('jeux_retires', 'anime', null, null)).rejects.toThrow('donnees_invalides');
+      await expect(A.deleteData('sujet', 'films', null, null)).rejects.toThrow('donnees_invalides');
+      expect(await A.deleteData('oeuvre', 'anime', 901, 'B')).toEqual({ tops: 1, personnages: 2, top10: 0, classements: 0, liste: 0, duels: 1 });
+      expect(await e.claimOf(9011)).toBeNull();
+      expect(await e.claimOf(9013)).toMatchObject({ owner: 'C' });
+      expect((await e.duelStatus(d)).status).toBe('annule');
+      await B.claim(901, 9011).catch(() => undefined); // plus de top : refusé des deux côtés
+      expect(await e.claimOf(9011)).toBeNull();
+
+      // Tout Pokémon, toute la famille : plus aucun Pokémon, ni dans les Top 10 ; les anime restent.
+      wiped[name] = await A.deleteData('sujet', 'pokemon', null, null);
+      expect(wiped[name].personnages).toBeGreaterThan(0);
+      expect(await e.claimOf(2_000_070_150)).toBeNull(); // Mewtwo (Rouge Feu)
+      expect((await e.topCharsOf('A')).filter((id) => id >= 2_000_000_000)).toEqual([]);
+      expect(await e.claimOf(9021)).toMatchObject({ owner: 'C' });
+    });
   });
 }
+
+describe('suppression : mêmes comptes rendus', () => {
+  it('la base et la démo suppriment autant de données', () => {
+    expect(wiped['mode démo']).toEqual(wiped['base PostgreSQL']);
+  });
+});

@@ -6,10 +6,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readProfileExtras } from '../domain/profile';
 import { GameError, ERROR_MESSAGES, memberColor, SCHEMA_VERSION } from '../domain/rules';
-import type { AnimeTop, Claim, Duel, DuelStatus, FamilyBackup, FamilySettings, GameId, JeuxDiagnostic, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { Account, AnimeTop, Claim, DeleteRequest, DeleteResult, Duel, DuelStatus, FamilyBackup, FamilySettings, GameId, JeuxDiagnostic, LibraryEntry, LibraryStatus, Me, MediaType, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { Backend, LibraryInput } from './types';
 import { emitChange } from './events';
 import type { JeuxRequest } from '../../supabase/functions/jeux';
+import type { Compte, ComptesRequest } from '../../supabase/functions/comptes';
 import type { Universe } from '../domain/universe';
 
 type Row = Record<string, unknown>;
@@ -309,6 +310,59 @@ export class SupabaseBackend implements Backend {
       tables[t] = rows;
     }
     return { application: 'regle-des-persos', schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), tables };
+  }
+
+  async adminSetDisplayName(userId: string, name: string): Promise<void> {
+    await this.rpc('admin_set_display_name', { p_user: userId, p_name: name });
+  }
+
+  async adminDeleteData(r: DeleteRequest): Promise<DeleteResult> {
+    const data = (await this.rpc('admin_delete_data', { p_scope: r.scope, p_universe: r.universe, p_work: r.scope === 'oeuvre' ? r.workId : null, p_user: r.userId ?? null })) as Partial<DeleteResult> | null;
+    const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+    return { tops: n(data?.tops), personnages: n(data?.personnages), top10: n(data?.top10), classements: n(data?.classements), liste: n(data?.liste), duels: n(data?.duels) };
+  }
+
+  // ---------- comptes (fonction « comptes ») ----------
+
+  /** Appel de la fonction « comptes » ; ses refus deviennent des GameError (messages du site). */
+  private async comptes(body: ComptesRequest): Promise<unknown> {
+    const { data, error } = await this.client.functions.invoke('comptes', { body });
+    if (!error) {
+      if (body.op !== 'liste') emitChange();
+      return data;
+    }
+    const context = (error as { context?: Response }).context;
+    const status = context?.status;
+    let code = '';
+    try {
+      code = String(((await context?.json()) as { error?: unknown } | undefined)?.error ?? '');
+    } catch {
+      /* réponse sans corps JSON */
+    }
+    if (code === 'requete_invalide') throw new GameError('donnees_invalides');
+    if (code && ERROR_MESSAGES[code]) throw new GameError(code);
+    // Sans code de la fonction : Supabase a répondu à sa place (fonction absente, « Verify JWT » activé).
+    if (status === 404) throw new GameError('comptes_a_installer');
+    if (status === 401) throw new GameError('comptes_refuse');
+    if (status === undefined) throw new GameError('comptes_injoignable');
+    throw new GameError('comptes_indisponible');
+  }
+
+  async adminListAccounts(): Promise<Account[]> {
+    const data = (await this.comptes({ op: 'liste' })) as { comptes?: Compte[] } | null;
+    return (data?.comptes ?? []).map((c) => ({ id: c.id, email: c.email, createdAt: c.createdAt, lastSignInAt: c.lastSignInAt }));
+  }
+
+  async adminCreateAccount(p: { email: string; password: string; displayName: string }): Promise<void> {
+    await this.comptes({ op: 'creer', email: p.email, password: p.password, pseudo: p.displayName });
+  }
+
+  async adminUpdateAccount(id: string, p: { email?: string; password?: string }): Promise<void> {
+    await this.comptes({ op: 'modifier', id, ...p });
+  }
+
+  async adminDeleteAccount(id: string): Promise<void> {
+    await this.comptes({ op: 'supprimer', id });
   }
 
   // ---------- jeux vidéo (relais IGDB) ----------

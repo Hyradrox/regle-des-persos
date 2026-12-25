@@ -94,7 +94,7 @@ export function Connexion({ backend, onSignedIn }: { backend: Backend; onSignedI
                 {busy ? 'Connexion…' : 'Se connecter'}
               </button>
             </form>
-            <p className="small muted">Mot de passe oublié ? Demandez à l’administrateur de la famille de le changer dans Supabase.</p>
+            <p className="small muted">Mot de passe oublié ? Demandez à l’administrateur de la famille : il le change depuis la page Administration.</p>
           </>
         )}
       </main>

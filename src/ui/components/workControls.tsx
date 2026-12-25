@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '../../backend/context';
-import { errorMessage, firstFreeRank, LIBRARY_STATUSES, lockedCharacters, rankingAccepts, rankingLabel, RANKING_SIZE, shrinkEffect, statusLabel, TOP_SIZES } from '../../domain/rules';
+import { errorMessage, firstFreeRank, LIBRARY_STATUSES, lockedCharacters, MAX_TOP_SIZE, rankingAccepts, rankingLabel, RANKING_SIZE, shrinkEffect, statusLabel, TOP_SIZES } from '../../domain/rules';
 import type { CharacterNode, Claim, LibraryStatus, MediaRef, RankingKey, TopSize } from '../../types';
 import { useData } from '../useData';
 import { Avatar, ErrorBox, MemberName, SkeletonGrid } from './basics';
@@ -227,6 +227,14 @@ export function CharacterTop({ anime, chars, source }: { anime: MediaRef; chars:
   const reserve = mine.filter((c) => c.rank === null);
   const size = top?.size ?? 0;
   const free = top ? firstFreeRank(ranked.map((c) => c.rank), size) : null;
+  // Prendre un personnage sans top : top 1 ; top complet : il grandit d'une place (jusqu'à 5).
+  const nextRank = !top ? 1 : (free ?? (size < MAX_TOP_SIZE ? size + 1 : null));
+  const take = (ch: CharacterNode) =>
+    run(async () => {
+      if (!top) await backend.setTopSize(anime, 1);
+      else if (!free) await backend.setTopSize(anime, (size + 1) as TopSize);
+      await backend.claimCharacter(anime, { id: ch.id, name: ch.name, image: ch.image }, null);
+    }, `${ch.name} est à vous !`);
   const others = new Map<string, Claim[]>();
   for (const c of animeClaims) if (c.ownerId !== me.id && c.rank !== null) others.set(c.ownerId, [...(others.get(c.ownerId) ?? []), c]);
   const shown = filter.trim() ? characters.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : characters;
@@ -249,8 +257,8 @@ export function CharacterTop({ anime, chars, source }: { anime: MediaRef; chars:
         <h2 id="mytop-title" className="card-title">
           Mon top personnages
         </h2>
-        <fieldset className="segmented">
-          <legend>Taille de mon top pour cet anime</legend>
+        <fieldset className="segmented segmented-sizes">
+          <legend>Taille de mon top pour {anime.type === 'JEU' ? 'ce jeu' : anime.type === 'MANGA' ? 'ce manga' : 'cet anime'}</legend>
           {TOP_SIZES.map((s) => (
             <span key={s} className="segment">
               <input type="radio" name="top-size" id={`top-${s}`} checked={size === s} disabled={busy} onChange={() => void changeSize(s)} />
@@ -302,7 +310,7 @@ export function CharacterTop({ anime, chars, source }: { anime: MediaRef; chars:
             })}
           </ol>
         ) : (
-          <p className="muted">Choisissez la taille de votre top (1, 3 ou 5) pour pouvoir prendre des personnages.</p>
+          <p className="muted">Prenez un personnage ci-dessous : il devient votre n°1. Le top grandit à chaque prise, jusqu’à 5.</p>
         )}
         {reserve.length ? (
           <div>
@@ -380,8 +388,8 @@ export function CharacterTop({ anime, chars, source }: { anime: MediaRef; chars:
                       </>
                     )
                   ) : (
-                    <button type="button" className="btn btn-primary btn-sm" disabled={busy || !top || !free} onClick={() => void run(() => backend.claimCharacter(anime, { id: ch.id, name: ch.name, image: ch.image }, null), `${ch.name} est à vous !`)}>
-                      {!top ? 'Choisissez un top' : free ? `Prendre (n°${free})` : 'Top complet'}
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy || !nextRank} onClick={() => void take(ch)}>
+                      {nextRank ? `Prendre (n°${nextRank})` : 'Top complet'}
                       <span className="sr-only"> {ch.name}</span>
                     </button>
                   )}

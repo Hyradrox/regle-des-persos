@@ -1,7 +1,8 @@
 /**
- * Administration de la famille (réservée à l'administrateur, is_admin dans la base) :
- * droit de choisir l'ordre, duels bloqués, source des jeux vidéo, sauvegarde.
- * Chaque action est vérifiée une deuxième fois par la base (fonctions admin_*).
+ * Administration de la famille (réservée à l'administrateur, is_admin dans la base) : comptes,
+ * droit de choisir l'ordre, duels bloqués, source des jeux vidéo, sauvegarde, suppression de données.
+ * Chaque action est vérifiée une deuxième fois par la base (fonctions admin_*) ou par la fonction
+ * Supabase « comptes » (qui demande à la base).
  */
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -12,6 +13,18 @@ import type { Duel, FamilySettings, JeuxDiagnostic } from '../types';
 import { Avatar, EmptyState, ErrorBox, Loading, MemberName, PageHeader, plural, useDocumentTitle } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
 import { useData } from '../ui/useData';
+import AccountsSection from './admin/Accounts';
+import DeleteDataSection from './admin/DeleteData';
+
+/** Sections de la page, pour y aller directement (page longue sur téléphone). */
+const SECTIONS: [string, string][] = [
+  ['admin-comptes', 'Comptes'],
+  ['admin-tri', 'Ordre des anime'],
+  ['admin-duels', 'Duels'],
+  ['admin-jeux', 'Jeux vidéo'],
+  ['admin-sauvegarde', 'Sauvegarde'],
+  ['admin-suppression', 'Suppression'],
+];
 
 /** Un duel est « bloqué » s'il n'a pas bougé depuis 3 jours. */
 const STUCK_MS = 3 * 24 * 3600 * 1000;
@@ -120,6 +133,15 @@ export default function Admin() {
   return (
     <>
       <PageHeader title="Administration" subtitle="Réglages de toute la famille. Vous seul voyez cette page." />
+      <nav className="admin-nav" aria-label="Sections de l’administration">
+        {SECTIONS.map(([id, label]) => (
+          <button key={id} type="button" className="chip-btn" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <AccountsSection />
 
       <section className="card stack" aria-labelledby="admin-tri">
         <h2 id="admin-tri" className="card-title">
@@ -221,6 +243,8 @@ export default function Admin() {
           </button>
         </div>
       </section>
+
+      <DeleteDataSection />
     </>
   );
 }

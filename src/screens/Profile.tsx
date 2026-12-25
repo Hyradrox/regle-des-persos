@@ -8,15 +8,13 @@ import { useSession } from '../backend/context';
 import type { DemoBackend } from '../backend/demo';
 import { DEFAULT_FRAME, THEME_LEVELS } from '../domain/profile';
 import { UNIVERSES, universeOf } from '../domain/universe';
-import { errorMessage, validName } from '../domain/rules';
+import { errorMessage, MIN_PASSWORD, validName } from '../domain/rules';
 import type { ProfilePatch } from '../types';
 import { Avatar, ErrorBox, Loading, PageHeader, ProfileBanner } from '../ui/components/basics';
 import { useConfirm, useToast } from '../ui/components/feedback';
 import { AvatarFramer, BannerEditor, CharacterGalleryPicker, MenuEditor, type CharacterChoice } from '../ui/components/personnalisation';
 import { useData } from '../ui/useData';
 import { SubjectFilter, useUniverse, type SubjectChoice } from '../ui/universe';
-
-const MIN_PASSWORD = 10;
 
 export default function Profile() {
   const { backend, me, self } = useSession();

@@ -1,4 +1,4 @@
-/** Page d'un jeu Pokémon : mon équipe (6 + 1 légendaire + 1 fabuleux), ma liste, Top 10 jeux Pokémon. */
+/** Page d'un jeu Pokémon : mon équipe de 6 (légendaires compris), ma liste, Top 10 jeux Pokémon. */
 import { Link, useParams } from 'react-router';
 import { artworkUrl } from '../../domain/pokemon';
 import { generationLabel, loadPokemon, pokemonGameRef } from '../../pokemon';
@@ -30,8 +30,13 @@ export default function PokemonGamePage() {
   if (!game) {
     return (
       <>
-        <PageHeader title="Jeu introuvable" />
-        <Link to="/explorer">Les jeux Pokémon</Link>
+        <PageHeader title="Jeu non proposé" />
+        <p>Ce jeu Pokémon n’est pas, ou plus, proposé : les équipes se composent dans les jeux de la liste.</p>
+        <p>
+          <Link className="btn btn-primary" to="/explorer">
+            Voir les jeux Pokémon
+          </Link>
+        </p>
       </>
     );
   }
@@ -47,7 +52,7 @@ export default function PokemonGamePage() {
         <div className="stack">
           <PageHeader title={game.name} subtitle={`${generationLabel(game.gen)} · ${game.year}`} />
           <p className="muted">
-            Pokédex du jeu : {game.dex.length} Pokémon. Réservez votre équipe de 6, plus un légendaire et un fabuleux : chaque Pokémon n’a qu’un dresseur dans ce jeu.
+            Pokédex du jeu : {game.dex.length} Pokémon. Réservez votre équipe de 6, légendaires et fabuleux compris : chaque Pokémon n’a qu’un dresseur dans ce jeu.
           </p>
         </div>
       </div>

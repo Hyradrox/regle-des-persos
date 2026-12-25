@@ -3,24 +3,29 @@
  * (pokemon/PokemonDefile).
  *
  * Anime : ils passent un par un, toutes saisons réunies (« anime complet ») avec tous leurs
- * personnages. On touche ses préférés dans l'ordre ; dès que le top est complet, il est enregistré
- * et l'anime suivant arrive tout seul. Les anime déjà traités ou passés ne reviennent pas.
+ * personnages. On touche ses préférés dans l'ordre (n°1, n°2… jusqu'à 5), puis « Valider » : le top
+ * a la taille de la sélection et l'anime suivant arrive (defile/common). Ne reviennent pas : les anime passés, et ceux où l'on a déjà
+ * quelque chose (un top, un personnage, même gagné en duel, sur l'une de ses saisons ou son manga,
+ * ou l'un de ses personnages pris ailleurs) ; ceux-là sont passés sans même s'afficher.
  * Les plus populaires d'abord ; seul un membre qui en a le droit (profiles.can_sort) change l'ordre.
- * JoJo passe partie par partie : toutes ses parties suivent la première œuvre JoJo de la liste.
+ * JoJo passe partie par partie : toutes ses parties suivent la première œuvre JoJo de la liste, y
+ * compris les parties 8 et 9, qui n'existent qu'en manga (manga ouverts, src/domain/manga.ts).
+ * Gantz se joue sur son manga.
  */
 import { useEffect, useRef, useState } from 'react';
-import { PickStage, readJson, SizePicker, writeJson } from './defile/common';
+import { PickStage, readJson, writeJson } from './defile/common';
 import { GamesDefile } from './jeux/GamesDefile';
 import { PokemonDefile } from './pokemon/PokemonDefile';
 import { useUniverse } from '../ui/universe';
 import { Link } from 'react-router';
 import { defilePage, type DefileAnime, type MediaSort } from '../anilist/client';
-import { franchiseSummary, franchiseTitle, getFranchise, type FranchisePart } from '../anilist/franchise';
-import { formatLabel } from '../anilist/map';
+import { franchiseSummary, franchiseTitle, getFranchise, getMangaWork, type FranchisePart } from '../anilist/franchise';
+import { DEFAULT_COVER, formatLabel } from '../anilist/map';
 import { useSession } from '../backend/context';
 import { GENRES, genreLabel } from '../domain/genres';
 import { isJojoTitle } from '../domain/jojo';
-import type { Member, TopSize } from '../types';
+import { isOpenManga, openMangaAmong } from '../domain/manga';
+import type { Member } from '../types';
 import { EmptyState, ErrorBox, PageHeader, SkeletonGrid } from '../ui/components/basics';
 import { useData } from '../ui/useData';
 import { useFrenchTitles } from '../ui/useFrench';
@@ -33,25 +38,85 @@ const SORTS: { id: MediaSort; label: string }[] = [
 ];
 const DEFAULT_SORT: MediaSort = 'POPULARITY_DESC';
 
-/** Une partie de JoJo, présentée comme un anime du défilé. */
+/** Une partie de JoJo, présentée comme un anime du défilé (une partie manga : son manga). */
 function partAnime(p: FranchisePart, from: DefileAnime): DefileAnime {
+  if (p.manga) return { ...from, id: p.rootId, type: 'MANGA', title: p.title, image: DEFAULT_COVER, banner: null, format: 'MANGA', year: null, score: null, isSequel: false };
   const first = p.seasons[0];
   return { ...from, id: p.rootId, title: p.title, image: first.image, banner: null, format: first.format, year: first.year, score: null, isSequel: false };
 }
 
+/**
+ * Ce qu'on a déjà, pour passer un anime sans l'afficher : un top ou des personnages (choisis ou
+ * gagnés en duel) sur l'anime, l'une de ses saisons ou son manga ; ou l'anime déjà fait ou passé.
+ * Un personnage qu'on a ailleurs (Jotaro dans la partie 3 de JoJo, Naruto pour Boruto) ne fait pas
+ * passer une autre œuvre : il y est seulement marqué « Déjà à vous ». Chaque œuvre du défilé le lit
+ * à son arrivée : ce qu'on choisit ensuite dans la même œuvre ne la fait pas passer.
+ */
+interface Mine {
+  hasWork: (id: number) => boolean;
+}
+
 interface StageProps {
-  anime: DefileAnime;
-  title: string;
-  size: TopSize;
   memberById: Map<string, Member>;
   meId: string;
-  isHandled: (rootId: number) => boolean;
-  onDone: (ids: number[]) => void;
-  onSkip: (ids: number[]) => void;
+  mine: Mine;
+  /** Top enregistré : les œuvres faites. */
+  onDone: (works: number[]) => void;
+  /** « Passer » (retenu d'une visite à l'autre). */
+  onSkip: (works: number[]) => void;
+  /** Déjà fait : passé tout seul (pas retenu, recalculé à chaque visite). */
+  onAlready: (works: number[]) => void;
+}
+
+/** Œuvre déjà faite (ou en cours de vérification) : rien à afficher, l'œuvre suivante arrive. */
+function Checking({ already }: { already: boolean }) {
+  return <SkeletonGrid count={8} label={already ? 'Déjà dans vos tops : œuvre suivante…' : 'Chargement des personnages…'} />;
+}
+
+/**
+ * Manga ouvert (JoJo parties 8 et 9, Gantz) : son top se fait sur le manga, avec les personnages des
+ * anime qui l'adaptent.
+ */
+function MangaStage({ mangaId, memberById, meId, mine, onDone, onSkip, onAlready }: StageProps & { mangaId: number }) {
+  const [start] = useState(mine);
+  const work = useData(() => getMangaWork(mangaId), [mangaId], { live: false });
+  const chars = useFranchiseCharacters(work.data);
+  const seasons = work.data?.seasons ?? [];
+  const manga = seasons.find((s) => s.id === mangaId);
+  const french = useFrenchTitles([{ id: mangaId, type: 'MANGA' }]);
+  const already = Boolean(work.data) && seasons.some((s) => start.hasWork(s.id));
+  useEffect(() => {
+    if (already) onAlready([mangaId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [already]);
+  if (already || (!work.error && !chars.error && !chars.ready)) return <Checking already={already} />;
+  const title = work.data?.title ?? french({ id: mangaId, type: 'MANGA', title: manga?.title ?? 'Manga' });
+  const anime = seasons.filter((s) => s.id !== mangaId);
+  const ref = { id: mangaId, type: 'MANGA' as const, title, image: manga?.image ?? DEFAULT_COVER };
+  return (
+    <PickStage
+      work={ref}
+      href={`/manga/${mangaId}`}
+      eyebrow={[work.data?.title ? 'JoJo, partie par partie · manga' : 'Manga', anime.length ? 'avec l’anime' : null].filter(Boolean).join(' · ')}
+      meta={[manga?.year, formatLabel(manga?.format ?? null)].filter(Boolean).join(' · ')}
+      backdrop={ref.image}
+      chars={chars}
+      error={work.error}
+      onRetry={work.reload}
+      memberById={memberById}
+      meId={meId}
+      thisWork="ce manga"
+      source="AniList"
+      onDone={() => onDone([mangaId])}
+      onSkip={() => onSkip([mangaId])}
+    />
+  );
 }
 
 /** Un anime du défilé : l'anime complet (saisons réunies, manga) et la grille de ses personnages. */
-function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip }: StageProps) {
+function Stage({ anime, title, ...props }: StageProps & { anime: DefileAnime; title: string }) {
+  const { memberById, meId, mine, onDone, onSkip, onAlready } = props;
+  const [start] = useState(mine);
   // Parcours économe (une requête le plus souvent) ; les autres saisons seulement à la demande.
   const [allSeasons, setAllSeasons] = useState(false);
   const franchise = useData(() => getFranchise(anime.id, { lazy: !allSeasons }), [anime.id, allSeasons], { live: false });
@@ -63,17 +128,23 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
   // Une partie de JoJo a son propre titre ; sinon, celui de la première saison.
   const displayTitle = franchise.data?.title ?? franchiseTitle(rootId === anime.id || !root ? title : rootFrench({ id: root.id, type: 'ANIME', title: root.title }));
   const isPart = Boolean(franchise.data?.parts);
-  // Personnages des saisons et du manga d'origine.
-  const chars = useFranchiseCharacters(franchise.data);
   const sources = franchise.data?.sources ?? [];
+  // Gantz : le top se fait sur le manga.
+  const toManga = openMangaAmong(sources.map((s) => s.id));
+  // Personnages des saisons et du manga d'origine.
+  const chars = useFranchiseCharacters(toManga ? undefined : franchise.data);
   const summary = franchiseSummary({ seasons, sources, complete: franchise.data?.complete });
 
-  // Une saison dont l'anime complet est déjà traité : on passe tout de suite.
-  const duplicate = Boolean(franchise.data && rootId !== anime.id && isHandled(rootId));
+  // Déjà fait : un top ou des personnages sur l'une de ses saisons ou sur son manga.
+  const works = [rootId, ...seasons.map((s) => s.id), ...sources.map((s) => s.id)].filter((id) => id !== anime.id);
+  const already = !toManga && Boolean(franchise.data) && works.some((id) => start.hasWork(id));
   useEffect(() => {
-    if (duplicate) onSkip([anime.id]);
+    if (already) onAlready([anime.id, rootId]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [duplicate]);
+  }, [already]);
+
+  if (toManga) return <MangaStage {...props} mangaId={toManga.id} onDone={(w) => onDone([anime.id, ...w])} onSkip={(w) => onSkip([anime.id, ...w])} onAlready={(w) => onAlready([anime.id, ...w])} />;
+  if (already || (!franchise.error && !chars.error && !chars.ready)) return <Checking already={already} />;
 
   const ref = { id: rootId, type: 'ANIME' as const, title: displayTitle, image: root?.image ?? anime.image };
   const meta = [formatLabel(anime.format), anime.year, ...anime.genres.slice(0, 3).map(genreLabel)].filter(Boolean).join(' · ');
@@ -109,7 +180,6 @@ function Stage({ anime, title, size, memberById, meId, isHandled, onDone, onSkip
       extraMore={incomplete ? { label: allSeasons ? 'Recherche des autres saisons…' : 'Plus de personnages (autres saisons)', busy: allSeasons, onClick: () => setAllSeasons(true) } : null}
       error={franchise.error}
       onRetry={franchise.reload}
-      size={size}
       memberById={memberById}
       meId={meId}
       thisWork="cet anime"
@@ -126,23 +196,29 @@ function AnimeDefile() {
   const [chosenSort, setSort] = useState<MediaSort>(() => readJson<MediaSort>('tri', DEFAULT_SORT));
   const sort = canSort && SORTS.some((s) => s.id === chosenSort) ? chosenSort : DEFAULT_SORT;
   const [genre, setGenre] = useState(() => readJson<string>('genre', ''));
-  const [size, setSize] = useState<TopSize>(() => readJson<TopSize>('taille', 3));
   const [pageCount, setPageCount] = useState(1);
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:${me.id}`, []));
   const [done, setDone] = useState<number[]>([]);
   /** Nombre d'anime faits (un anime peut ajouter deux identifiants : la saison listée et la première). */
   const [doneCount, setDoneCount] = useState(0);
+  /** Anime passés tout seuls (déjà faits) pendant cette visite. */
+  const [already, setAlready] = useState<number[]>([]);
   const announce = useRef<HTMLParagraphElement>(null);
 
   const pages = useData(() => Promise.all(Array.from({ length: pageCount }, (_, i) => defilePage({ page: i + 1, sort, genre }))), [pageCount, sort, genre], { live: false });
   const anime = (pages.data ?? []).flatMap((p) => p.items);
   const hasNext = pages.data?.[pages.data.length - 1]?.hasNext ?? false;
   const french = useFrenchTitles(anime);
-  const tops = useData(async () => new Set((await backend.topsOf(me.id)).map((t) => t.animeId)), [backend, me.id]);
+  // Mes œuvres : un top, ou des personnages (choisis ou gagnés en duel).
+  const tops = useData(async () => {
+    const [list, claims] = await Promise.all([backend.topsOf(me.id), backend.claimsOf(me.id)]);
+    return { works: new Set([...list.map((t) => t.animeId), ...claims.map((c) => c.animeId)]) };
+  }, [backend, me.id]);
 
   // JoJo : toutes ses parties passent à la suite, à la place de la première œuvre JoJo de la liste
   // (quelle que soit la saison) ; les autres saisons de JoJo venues de la liste sont retirées.
-  const handled = (id: number) => skipped.includes(id) || done.includes(id) || Boolean(tops.data?.has(id));
+  const handled = (id: number) => skipped.includes(id) || done.includes(id) || already.includes(id) || Boolean(tops.data?.works.has(id));
+  const mine: Mine = { hasWork: handled };
   const jojoAnchor = anime.find((a) => isJojoTitle(a.title));
   // JoJo coûte plusieurs requêtes (dix saisons) : ses parties ne sont cherchées qu'à l'approche.
   const anchorIndex = jojoAnchor ? anime.indexOf(jojoAnchor) : -1;
@@ -175,14 +251,6 @@ function AnimeDefile() {
   const header = (
     <PageHeader title="Défilé">
       <div className="defile-toolbar">
-        <SizePicker
-          size={size}
-          what="anime"
-          onChange={(v) => {
-            setSize(v);
-            writeJson('taille', v);
-          }}
-        />
         <details className="defile-settings">
           <summary>Réglages</summary>
           <div className="defile-settings-panel">
@@ -273,26 +341,26 @@ function AnimeDefile() {
               {hasNext ? '+' : ''} à venir
             </span>
           </p>
-          <Stage
-            key={current.id}
-            anime={current}
-            title={french(current)}
-            size={size}
-            memberById={memberById}
-            meId={me.id}
-            isHandled={handled}
-            onDone={(ids) => {
-              setDone((d) => [...d, ...ids]);
-              setDoneCount((n) => n + 1);
-              advance();
-            }}
-            onSkip={(ids) => {
-              const next = [...skipped, ...ids].slice(-500);
-              setSkipped(next);
-              writeJson(`passes:${me.id}`, next);
-              advance();
-            }}
-          />
+          {(() => {
+            const props: StageProps = {
+              memberById,
+              meId: me.id,
+              mine,
+              onDone: (ids) => {
+                setDone((d) => [...d, ...ids]);
+                setDoneCount((n) => n + 1);
+                advance();
+              },
+              onSkip: (ids) => {
+                const next = [...skipped, ...ids].slice(-500);
+                setSkipped(next);
+                writeJson(`passes:${me.id}`, next);
+                advance();
+              },
+              onAlready: (ids) => setAlready((a) => [...a, ...ids]),
+            };
+            return isOpenManga(current.id) ? <MangaStage key={current.id} mangaId={current.id} {...props} /> : <Stage key={current.id} anime={current} title={french(current)} {...props} />;
+          })()}
         </>
       ) : current || hasNext ? (
         // JoJo arrive (ses parties se chargent) ou la page suivante d'AniList se charge.

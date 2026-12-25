@@ -1,12 +1,12 @@
 /**
- * Équipe Pokémon d'un jeu : 6 Pokémon (ni légendaires ni fabuleux), 1 légendaire et 1 fabuleux.
+ * Équipe Pokémon d'un jeu : 6 Pokémon au choix, légendaires et fabuleux compris (autant qu'on veut).
  * Un Pokémon n'a qu'un seul dresseur par jeu : pour l'avoir, il faut le gagner en duel. Les règles
  * sont vérifiées par la base (supabase/schema.sql) et le mode démo.
  */
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '../../backend/context';
-import { freePokemonRank, LEGENDARY_RANK, MYTHICAL_RANK, slotLabel, spriteUrl, TEAM_SIZE } from '../../domain/pokemon';
+import { freePokemonRank, kindLabel, pokemonKind, spriteUrl, TEAM_RANKS, TEAM_SIZE } from '../../domain/pokemon';
 import { errorMessage, lockedCharacters } from '../../domain/rules';
 import { decodePokemonClaim } from '../../domain/universe';
 import { gamePools, matchesPokemon, pokemonCharacterRef, pokemonGameRef, type PokemonData, type PokemonGame, type PokemonSpecies } from '../../pokemon';
@@ -15,18 +15,19 @@ import { Avatar, ErrorBox, MemberName, SkeletonGrid } from '../../ui/components/
 import { useConfirm, useToast } from '../../ui/components/feedback';
 import { useData } from '../../ui/useData';
 
-type Tab = 'equipe' | 'legendaires' | 'fabuleux';
+type Tab = 'tous' | 'legendaires' | 'fabuleux';
 const PAGE = 120;
 const dexNumber = (id: number) => `n°${String(id).padStart(3, '0')}`;
 
-/** Une place de l'équipe (vide ou occupée). */
+/** Une place de l'équipe (vide ou occupée). Un légendaire ou un fabuleux porte sa pastille. */
 function Slot({ rank, claim, children }: { rank: number; claim: Claim | undefined; children?: React.ReactNode }) {
-  const label = rank === LEGENDARY_RANK ? 'Légendaire' : rank === MYTHICAL_RANK ? 'Fabuleux' : `Place ${rank}`;
+  const kind = claim ? kindLabel(pokemonKind(decodePokemonClaim(claim.characterId).species)) : null;
   return (
-    <li className={`team-slot${claim ? '' : ' team-slot-empty'}${rank > TEAM_SIZE ? ' team-slot-special' : ''}`}>
-      <span className="team-slot-label">{label}</span>
+    <li className={`team-slot${claim ? '' : ' team-slot-empty'}${kind ? ' team-slot-special' : ''}`}>
+      <span className="team-slot-label">Place {rank}</span>
       {claim ? <img src={claim.characterImage} alt="" width={96} height={96} loading="lazy" /> : <span className="team-slot-hole" aria-hidden="true" />}
       <span className="team-slot-name">{claim ? claim.characterName : 'Libre'}</span>
+      {kind ? <span className="tag team-slot-kind">{kind}</span> : null}
       {children}
     </li>
   );
@@ -40,7 +41,7 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
   const toast = useToast();
   const confirm = useConfirm();
   const work = pokemonGameRef(game);
-  const [tab, setTab] = useState<Tab>('equipe');
+  const [tab, setTab] = useState<Tab>('tous');
   const [filter, setFilter] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [busy, setBusy] = useState(false);
@@ -79,19 +80,20 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
 
   const take = (s: PokemonSpecies) =>
     run(async () => {
-      // Première prise dans ce jeu : l'équipe est créée (toujours 6 places, plus les deux spéciales).
-      if (!hasTeam) await backend.setTopSize(work, 6);
+      // Première prise dans ce jeu : l'équipe est créée (toujours 6 places).
+      if (!hasTeam) await backend.setTopSize(work, TEAM_SIZE);
       await backend.claimCharacter(work, pokemonCharacterRef(game, s), null);
-    }, s.kind === 'legendaire' ? `${s.name} est votre légendaire !` : s.kind === 'fabuleux' ? `${s.name} est votre fabuleux !` : `${s.name} rejoint votre équipe !`);
+    }, `${s.name} rejoint votre équipe !`);
 
   const release = async (c: Claim) => {
     if (!(await confirm({ title: `Relâcher ${c.characterName} ?`, message: 'Il redeviendra libre dans ce jeu : n’importe qui pourra le prendre.', confirmLabel: 'Relâcher', danger: true }))) return;
     await run(() => backend.releaseCharacter(c.characterId), `${c.characterName} est relâché.`);
   };
 
-  const list = tab === 'legendaires' ? pools.legendaries : tab === 'fabuleux' ? pools.mythicals : pools.team;
+  const list = tab === 'legendaires' ? pools.legendaries : tab === 'fabuleux' ? pools.mythicals : pools.all;
   const shown = list.filter((s) => matchesPokemon(s, filter));
-  const teamCount = [1, 2, 3, 4, 5, 6].filter((r) => at(r)).length;
+  const teamCount = TEAM_RANKS.filter((r) => at(r)).length;
+  const room = freePokemonRank(taken) !== null;
   const others = new Map<string, Claim[]>();
   for (const c of claims) if (c.ownerId !== me.id) others.set(c.ownerId, [...(others.get(c.ownerId) ?? []), c]);
 
@@ -99,25 +101,22 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
     <div className="stack">
       <section className="card stack" aria-labelledby="team-title">
         <H id="team-title" className="card-title">
-          Mon équipe <span className="muted small">({teamCount}/6{at(LEGENDARY_RANK) ? ' + légendaire' : ''}{at(MYTHICAL_RANK) ? ' + fabuleux' : ''})</span>
+          Mon équipe <span className="muted small">({teamCount}/{TEAM_SIZE})</span>
         </H>
+        <p className="small muted">6 Pokémon au choix, légendaires et fabuleux compris.</p>
         <ol className="team-slots">
-          {[1, 2, 3, 4, 5, 6, LEGENDARY_RANK, MYTHICAL_RANK].map((r) => {
+          {TEAM_RANKS.map((r) => {
             const c = at(r);
             return (
               <Slot key={r} rank={r} claim={c}>
                 {c ? (
                   <span className="team-slot-actions">
-                    {r <= TEAM_SIZE ? (
-                      <>
-                        <button type="button" className="btn btn-ghost btn-sm" disabled={busy || r === 1} onClick={() => void run(() => backend.moveCharacter(c.characterId, r - 1))} aria-label={`Monter ${c.characterName}`}>
-                          ←
-                        </button>
-                        <button type="button" className="btn btn-ghost btn-sm" disabled={busy || r === TEAM_SIZE} onClick={() => void run(() => backend.moveCharacter(c.characterId, r + 1))} aria-label={`Descendre ${c.characterName}`}>
-                          →
-                        </button>
-                      </>
-                    ) : null}
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy || r === 1} onClick={() => void run(() => backend.moveCharacter(c.characterId, r - 1))} aria-label={`Monter ${c.characterName}`}>
+                      ←
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy || r === TEAM_SIZE} onClick={() => void run(() => backend.moveCharacter(c.characterId, r + 1))} aria-label={`Descendre ${c.characterName}`}>
+                      →
+                    </button>
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy || locked.has(c.characterId)} onClick={() => void release(c)}>
                       Relâcher<span className="sr-only"> {c.characterName}</span>
                     </button>
@@ -132,13 +131,13 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
             <Hsub className="small-title">Gagnés en duel, en réserve</Hsub>
             <ul className="plain-list">
               {reserve.map((c) => {
-                const free = freePokemonRank(decodePokemonClaim(c.characterId).species, taken);
+                const free = freePokemonRank(taken);
                 return (
                   <li key={c.characterId} className="slot">
                     <img src={c.characterImage} alt="" width={44} height={44} />
                     <span className="slot-name">{c.characterName}</span>
                     <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !free} onClick={() => free && void run(() => backend.moveCharacter(c.characterId, free))}>
-                      {free ? `Placer (${slotLabel(free)})` : 'Place prise'}
+                      {free ? `Placer (place ${free})` : 'Équipe complète'}
                     </button>
                   </li>
                 );
@@ -153,7 +152,7 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
         <div className="list-picker" role="group" aria-label="Pokémon proposés">
           {(
             [
-              ['equipe', `Pokémon du jeu (${pools.team.length})`],
+              ['tous', `Tous (${pools.all.length})`],
               ['legendaires', `Légendaires (${pools.legendaries.length})`],
               ['fabuleux', `Fabuleux (${pools.mythicals.length})`],
             ] as [Tab, string][]
@@ -182,7 +181,7 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
               const claim = bySpecies.get(s.id);
               const owner = claim ? memberById.get(claim.ownerId) : undefined;
               const isMine = claim?.ownerId === me.id;
-              const room = freePokemonRank(s.id, taken) !== null;
+              const kind = kindLabel(s.kind);
               return (
                 <li key={s.id}>
                   <button
@@ -195,11 +194,14 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
                     <img src={spriteUrl(s.id)} alt="" width={72} height={72} loading="lazy" />
                     {/* Espaces entre les textes : nom lu « Pikachu n°025 À Sam ». */}
                     <span className="poke-name">{s.name}</span>{' '}
-                    <span className="poke-num">{dexNumber(s.id)}</span>{' '}
+                    <span className="poke-num">
+                      {dexNumber(s.id)}
+                      {kind ? <span className="poke-kind"> · {kind}</span> : null}
+                    </span>{' '}
                     <span className="poke-state">
                       {claim ? (
                         isMine ? (
-                          `À vous (${slotLabel(claim.rank)})`
+                          claim.rank === null ? 'À vous (réserve)' : `À vous (place ${claim.rank})`
                         ) : (
                           <>
                             À <MemberName member={owner} />
@@ -207,10 +209,8 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
                         )
                       ) : room ? (
                         <span className="sr-only">Prendre</span>
-                      ) : s.kind === 'normal' ? (
-                        'Équipe complète'
                       ) : (
-                        'Place prise'
+                        'Équipe complète'
                       )}
                     </span>
                   </button>
@@ -253,7 +253,7 @@ export function TeamBuilder({ game, data, level = 2 }: { game: PokemonGame; data
                       <li key={c.characterId}>
                         <img src={spriteUrl(decodePokemonClaim(c.characterId).species)} alt="" width={36} height={36} />
                         <span>
-                          {slotLabel(c.rank)} : {c.characterName}
+                          {c.rank === null ? 'Réserve' : c.rank} : {c.characterName}
                         </span>
                       </li>
                     ))}

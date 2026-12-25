@@ -32,7 +32,7 @@ Les libellés de Supabase peuvent changer un peu : cherchez le mot le plus proch
 3. Cliquez sur le bouton vert **Run** (ou **Ctrl+Entrée**). Attention : **Ctrl+S** ne fait qu'enregistrer le texte, sans rien créer.
 4. Résultat attendu : *Success. No rows returned*. Dans **Table Editor**, vous devez voir 6 tables marquées **RLS enabled** : `profiles`, `anime_tops`, `claims`, `rankings`, `library`, `duels`.
 
-Ce script contient aussi les règles du jeu : un personnage, un seul propriétaire ; top 1, 3 ou 5 ; personnages bloqués pendant un duel ; jeu tiré au sort par la base ; gagnant confirmé par les deux joueurs. Il peut être relancé sans risque.
+Ce script contient aussi les règles du jeu : un personnage, un seul propriétaire ; top de 1 à 5 personnages ; une équipe de 6 Pokémon par jeu ; personnages bloqués pendant un duel ; jeu tiré au sort par la base ; gagnant confirmé par les deux joueurs. Il peut être relancé sans risque.
 
 ## Étape 3 : fermer les inscriptions
 
@@ -47,6 +47,8 @@ Pour chaque personne : **Authentication** › **Users** › **Add user** › **C
 - Cochez **Auto Confirm User**, puis **Create user**.
 
 Chaque compte reçoit automatiquement un profil, avec pour pseudo le début de l'adresse e-mail. Chacun le change dans **Mon profil**, et peut y choisir un de ses personnages comme avatar.
+
+Une fois l'étape 8 faite, l'administrateur crée les comptes suivants directement dans l'application (**Administration** › **Comptes de la famille**), avec le pseudo de son choix.
 
 ## Étape 5 : relier le site à la base
 
@@ -64,7 +66,7 @@ Chaque compte reçoit automatiquement un profil, avec pour pseudo le début de l
 
 ## Étape 6 : nommer l'administrateur, puis jouer
 
-Un membre de la famille est **l'administrateur** : il a une page **Administration** dans l'application (lien dans **Mon profil**, dans le menu de gauche sur ordinateur et dans **Menu** sur téléphone). Il y donne ou retire le droit de choisir l'ordre des anime, annule les duels bloqués, choisit la source des jeux vidéo et télécharge une sauvegarde. Personne ne peut se nommer administrateur depuis le site : c'est fait une seule fois ici.
+Un membre de la famille est **l'administrateur** : il a une page **Administration** dans l'application (lien dans **Mon profil**, dans le menu de gauche sur ordinateur et dans **Menu** sur téléphone). Il y gère les comptes de la famille (étape 8), donne ou retire le droit de choisir l'ordre des anime, annule les duels bloqués, choisit la source des jeux vidéo, télécharge une sauvegarde et supprime des données. Personne ne peut se nommer administrateur depuis le site : c'est fait une seule fois ici.
 
 1. **SQL Editor** › **New query**, collez en remplaçant l'adresse par celle du compte de l'administrateur (étape 4) :
 
@@ -140,11 +142,41 @@ Sans base à jour (ancienne version du script), le choix de la source se fait en
 
 **Liste des jeux connus (Wikidata)** : l'Explorer et le Défilé partent des 900 jeux les plus connus, gardés dans `src/jeux/wikidata-jeux.json`. Pour la mettre à jour (nouveaux jeux) : `node scripts/jeux-wikidata.mjs` (une quinzaine de minutes), puis publier. La recherche, elle, trouve tous les jeux de Wikidata, sans attendre.
 
+## Étape 8 (recommandée) : gérer les comptes depuis l'application
+
+Pour que l'administrateur crée les comptes, change un mot de passe oublié, une adresse e-mail ou un pseudo, et supprime un compte depuis **Administration** › **Comptes de la famille**, sans passer par Supabase. Comptez 5 minutes, sur ordinateur de préférence.
+
+Créer ou modifier un compte demande la **clé secrète** du projet. Elle ne quitte jamais Supabase : une petite fonction (« Edge Function », gratuite) la lit là où Supabase la range lui-même, et vérifie auprès de la base que l'appel vient bien de l'administrateur. **Vous n'avez aucune clé à copier.**
+
+1. **Créer la fonction**
+   - Dans votre projet Supabase, menu de gauche **Edge Functions** › **Deploy a new function** › **Via Editor**.
+   - Effacez l'exemple affiché et collez **tout** le contenu du fichier [`supabase/functions/comptes/index.ts`](../supabase/functions/comptes/index.ts) (sur GitHub : bouton **Copy raw file**).
+   - Nom de la fonction, en bas : `comptes`, exactement (en minuscules, sans accent).
+   - **Deploy function**, puis attendez la fin.
+2. **Désactiver la vérification du jeton de Supabase** : ouvrez la fonction `comptes` › onglet **Details** (ou **Settings**) › désactivez *Verify JWT* (parfois *Enforce JWT verification*) › **Save**. La fonction fait elle-même une vérification plus stricte : seul l'administrateur passe.
+3. **Vérifier que la base est à jour** : la fonction s'appuie sur `admin_check()`, ajoutée au script en version 6 (le script actuel est en version 7). Si ce n'est pas fait, relancez tout `supabase/schema.sql` (« Après une mise à jour » plus bas).
+4. **Tester** : l'administrateur recharge l'application et ouvre **Administration** › **Comptes de la famille**. Les adresses e-mail des membres et leur dernière connexion s'affichent : c'est prêt.
+   - « La gestion des comptes n'est pas encore installée » : la fonction n'existe pas ou n'a pas le nom `comptes` (sous-étape 1).
+   - « Supabase refuse l'appel avant la fonction » : *Verify JWT* est encore activé (sous-étape 2).
+   - « La fonction ne trouve pas la clé secrète » (rare) : **Project Settings** › **API Keys** › **Secret keys** › **Add new secret key**, copiez-la, puis **Edge Functions** › **Secrets** › ajoutez le secret nommé `COMPTES_SECRET_KEY` avec cette clé. Elle reste chez Supabase : jamais dans le site, ni dans GitHub.
+
+Ce que l'administrateur peut faire ensuite, dans **Comptes de la famille** :
+
+- **Créer un compte** : pseudo, adresse e-mail, mot de passe (bouton **Générer** pour en tirer un au hasard). Le compte sert tout de suite (adresse confirmée d'office, aucun e-mail envoyé). Le mot de passe s'affiche une fois, avec un bouton **Copier**, pour le transmettre.
+- **Modifier** un membre : son pseudo, son adresse e-mail, ou un nouveau mot de passe (le membre pourra le changer ensuite dans **Mon profil**).
+- **Supprimer le compte** d'un membre : son profil et toutes ses données partent avec lui (ses personnages redeviennent libres). Il faut taper SUPPRIMER pour confirmer. Ni son propre compte, ni celui d'un autre administrateur.
+
+Le pseudo se change même sans cette étape (il passe par la base). Les mots de passe ne sont jamais lisibles, ni par l'administrateur, ni dans la sauvegarde.
+
 ---
 
 ## Après une mise à jour de l'application
 
-Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, les **jeux vidéo et Pokémon**, la page **Administration**, les **portraits des wikis de fans**, ou les **avatars venant de Pokémon, des jeux et des wikis de fans**), relancez le script : **SQL Editor** › **New query** › collez **tout** `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée (c'est vérifié par un test qui part de l'ancienne version avec des données : `tests/upgrade.test.ts`).
+Quand une nouvelle version ajoute des tables ou des règles (par exemple le **Top 10 personnages** du tournoi, le **droit de choisir l'ordre des anime**, la **personnalisation du profil**, les **jeux vidéo et Pokémon**, la page **Administration**, les **portraits des wikis de fans**, les **avatars venant de Pokémon, des jeux et des wikis de fans**, ou les **versions 6 et 7** : équipe Pokémon de 6 légendaires compris, comptes et suppression de données dans l'Administration, tops de 1 à 5 personnages), relancez le script : **SQL Editor** › **New query** › collez **tout** `supabase/schema.sql` › **Run**. Il ne supprime aucune donnée (c'est vérifié par des tests qui partent des anciennes versions avec des données : `tests/upgrade.test.ts`, `tests/upgrade-v6.test.ts`).
+
+**Version 6 (Pokémon)** : l'équipe n'a plus de place 7 (légendaire) ni 8 (fabuleux). En relançant le script, un Pokémon de ces anciennes places prend la première place libre de l'équipe (1 à 6). Si l'équipe était déjà complète : gagné en duel, il passe en réserve ; choisi, il est rendu (et un duel en cours sur lui est annulé, sans gagnant). Les équipes des anciens jeux (Rouge et Bleu, Jaune, Or et Argent…) restent dans la base mais ne s'affichent plus que comme « Jeu retiré » ; l'administrateur peut les effacer dans **Administration** › **Supprimer des données** (sujet Pokémon › **Supprimer les jeux retirés**).
+
+**Version 7 (tops de 1 à 5)** : un top peut maintenant compter 2 ou 4 personnages (avant : 1, 3 ou 5). Les tops existants gardent leur taille et leurs personnages. Tant que le script n'est pas relancé, choisir 2 ou 4 personnages affiche « Place invalide dans le top ».
 
 - Si Supabase affiche **« Potential issue detected »** ou **« destructive operations »** : c'est normal (le script remplace des règles et d'anciennes versions de fonctions, pas vos données) : cliquez sur **Run this query**.
 - Résultat attendu : *Success. No rows returned*. Si un message d'erreur rouge apparaît, rien n'a été changé : copiez le message pour le corriger.
@@ -152,7 +184,7 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 
 ## Au quotidien
 
-- **Mot de passe oublié** : les e-mails de réinitialisation ne partent pas (l'envoi gratuit de Supabase est réservé à l'équipe du projet). L'administrateur change le mot de passe dans **SQL Editor** :
+- **Mot de passe oublié** : les e-mails de réinitialisation ne partent pas (l'envoi gratuit de Supabase est réservé à l'équipe du projet). L'administrateur donne un nouveau mot de passe dans **Administration** › **Comptes de la famille** › **Modifier** (étape 8). Sans l'étape 8, dans **SQL Editor** :
 
   ```sql
   update auth.users
@@ -164,8 +196,9 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 - **Un duel bloqué** (un joueur ne répond plus) : l'administrateur l'annule dans **Administration** › **Duels en cours**. Aucun personnage ne change de main. La page signale les duels sans nouvelle depuis plus de 3 jours.
 - **Sauvegarde** : **Administration** › **Télécharger la sauvegarde** donne un fichier JSON avec toutes les données de la famille (profils, tops, listes, Tops 10, duels, réglages), sans adresse e-mail ni mot de passe. Faites-en une de temps en temps et gardez-la en lieu sûr. Le Supabase gratuit se met en pause après 7 jours sans visite : il ne perd rien (*Restore project* dans le tableau de bord), mais une copie rassure.
 - **Changer d'administrateur** : dans **SQL Editor**, `update public.profiles set is_admin = (id = (select id from auth.users where email = 'adresse@du.nouveau')) returning display_name, is_admin;` (le nouveau devient administrateur, les autres ne le sont plus).
-- **Ajouter un membre** : étape 4.
-- **Retirer un membre** : *Authentication › Users › … › Delete user*. Ses personnages redeviennent libres, ses listes et ses duels sont supprimés.
+- **Ajouter un membre** : **Administration** › **Comptes de la famille** › **Créer un compte** (étape 8), ou étape 4.
+- **Retirer un membre** : **Administration** › **Comptes de la famille** › **Modifier** › **Supprimer le compte** (ou *Authentication › Users › … › Delete user*). Ses personnages redeviennent libres, ses listes et ses duels sont supprimés.
+- **Supprimer des données** sans supprimer de compte : **Administration** › **Supprimer des données**. Choisissez un membre (ou toute la famille) et un sujet : la liste montre chaque anime, jeu ou jeu Pokémon avec son nombre de personnages ; **Supprimer** efface ce top et rend ses personnages. Plus bas, **Tout supprimer** efface tout le sujet (tops, personnages, Top 10, listes, liste vu / lu ; pour toute la famille, aussi l'historique des duels de ce sujet) : il faut taper SUPPRIMER. C'est définitif : téléchargez d'abord une sauvegarde.
 - **Voir les données** : *Table Editor*.
 
 ## Limites des services gratuits
@@ -194,5 +227,7 @@ Quand une nouvelle version ajoute des tables ou des règles (par exemple le **To
 | « Les jeux vidéo ne sont pas encore activés » | seulement avec IGDB : l'administrateur lance **Administration › Tester IGDB**, qui dit quoi corriger (étape 7) ; en attendant, il remet **Wikidata (sans compte)** au même endroit |
 | « Le relais des jeux vidéo refuse l'appel » | se déconnecter puis se reconnecter ; si ça continue : *Verify JWT* désactivé sur la fonction `jeux` (étape 7, sous-étape 4) |
 | « Réservé à l'administrateur de la famille » | normal pour les autres membres ; pour l'administrateur : étape 6 pas encore faite |
+| « La gestion des comptes n'est pas encore installée » ou « Supabase refuse l'appel avant la fonction « comptes » » | étape 8 : fonction `comptes` déployée sous ce nom, *Verify JWT* désactivé |
+| « Ce jeu Pokémon n'est plus proposé » | les anciens jeux sont retirés : choisissez un jeu de la liste Pokémon |
 | « Wikidata ne répond pas » | rare et passager : réessayez un peu plus tard |
 | « IGDB ne répond pas » | secret Twitch périmé ou erroné : *Edge Functions › jeux › Logs*, puis un nouveau secret (étape 7, sous-étapes 3 et 5) |

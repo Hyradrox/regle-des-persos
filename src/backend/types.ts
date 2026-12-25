@@ -5,7 +5,7 @@
  *   que Supabase n'est pas configuré et par les tests de bout en bout.
  * Les règles (personnage unique, duels) sont appliquées par la base en ligne, et reproduites en démo.
  */
-import type { AnimeTop, CharacterRef, Claim, Duel, FamilyBackup, FamilySettings, JeuxDiagnostic, LibraryEntry, LibraryStatus, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { Account, AnimeTop, CharacterRef, Claim, DeleteRequest, DeleteResult, Duel, FamilyBackup, FamilySettings, JeuxDiagnostic, LibraryEntry, LibraryStatus, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import type { JeuxRequest } from '../../supabase/functions/jeux';
 import type { Universe } from '../domain/universe';
 
@@ -61,6 +61,19 @@ export interface Backend {
   testJeux(): Promise<JeuxDiagnostic>;
   /** Toutes les données de la famille, pour une sauvegarde. */
   exportAll(): Promise<FamilyBackup>;
+  /** Pseudo d'un membre. */
+  adminSetDisplayName(userId: string, name: string): Promise<void>;
+  /** Supprime des données (une œuvre, un sujet, les jeux Pokémon retirés), d'un membre ou de tous. */
+  adminDeleteData(request: DeleteRequest): Promise<DeleteResult>;
+
+  // Comptes de connexion (fonction Supabase « comptes », qui garde la clé secrète ; administrateur)
+  adminListAccounts(): Promise<Account[]>;
+  /** Crée un compte prêt à servir (adresse confirmée), avec son pseudo. */
+  adminCreateAccount(p: { email: string; password: string; displayName: string }): Promise<void>;
+  /** Nouvelle adresse e-mail ou nouveau mot de passe. */
+  adminUpdateAccount(id: string, p: { email?: string; password?: string }): Promise<void>;
+  /** Supprime le compte et toutes ses données (ni le sien, ni celui d'un autre administrateur). */
+  adminDeleteAccount(id: string): Promise<void>;
 
   /** Top 10 de tous les temps d'un sujet (les autres sujets ne changent pas). */
   setTopCharacters(characterIds: number[], universe?: Universe): Promise<void>;

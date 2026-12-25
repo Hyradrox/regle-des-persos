@@ -14,9 +14,11 @@
  * pour pouvoir choisir aussi ceux qu'on ne voit que dans les scans.
  *
  * Exception : JoJo's Bizarre Adventure n'est pas réuni en un seul anime mais découpé par partie
- * (voir src/domain/jojo.ts) ; chaque partie a son manga.
+ * (voir src/domain/jojo.ts) ; chaque partie a son manga. Les parties 8 et 9, sans anime, sont des
+ * « manga ouverts » (src/domain/manga.ts) : leur top se fait sur le manga, comme celui de Gantz.
  */
 import { groupJojoParts, isJojoTitle, jojoPartLabel, jojoPartTitle } from '../domain/jojo';
+import { JOJO_MANGA_PARTS, openManga } from '../domain/manga';
 import type { CharacterNode } from '../types';
 import { gql } from './client';
 import { DEFAULT_COVER, displayTitle, safeImage, toCharacter, type RawCharacterEdge, type RawTitle } from './map';
@@ -46,7 +48,10 @@ export interface FranchisePart {
   label: string;
   /** « JoJo’s Bizarre Adventure – Partie 3 : Stardust Crusaders » (titre enregistré avec le top). */
   title: string;
+  /** Saisons de la partie ; vide pour une partie qui n'existe qu'en manga. */
   seasons: SeasonInfo[];
+  /** Partie sans anime (8, 9) : son top se fait sur le manga (`rootId` est celui du manga). */
+  manga?: boolean;
 }
 
 export interface Franchise {
@@ -227,7 +232,12 @@ export function franchiseSummary(f: Pick<Franchise, 'seasons' | 'sources' | 'com
  */
 export function jojoPart(full: Franchise, startId: number): Franchise | null {
   if (!full.seasons.some((s) => isJojoTitle(s.title))) return null;
-  const parts: FranchisePart[] = groupJojoParts(full.seasons).map(({ n, seasons }) => ({ rootId: seasons[0].id, label: jojoPartLabel(n), title: jojoPartTitle(n), seasons }));
+  const groups = groupJojoParts(full.seasons);
+  const parts: FranchisePart[] = groups.map(({ n, seasons }) => ({ rootId: seasons[0].id, label: jojoPartLabel(n), title: jojoPartTitle(n), seasons }));
+  // Les parties qui n'existent qu'en manga suivent (tant qu'AniList ne leur connaît pas d'anime).
+  for (const m of JOJO_MANGA_PARTS) {
+    if (!groups.some((g) => g.n === m.jojoPart)) parts.push({ rootId: m.id, label: jojoPartLabel(m.jojoPart), title: jojoPartTitle(m.jojoPart), seasons: [], manga: true });
+  }
   const mine = parts.find((p) => p.seasons.some((s) => s.id === startId));
   if (!mine) return null;
   // Chaque partie garde son propre manga (Stardust Crusaders, Steel Ball Run…).
@@ -338,6 +348,29 @@ export function franchiseTitle(title: string): string {
   if (!m) return title;
   const rest = m[1].trim();
   return rest.charAt(0).toLocaleUpperCase('fr') + rest.slice(1);
+}
+
+/**
+ * Manga ouvert (src/domain/manga.ts) : il a son propre top. Ses personnages, puis ceux des anime qui
+ * l'adaptent (Gantz) ; une partie de JoJo prend le titre de sa partie. `seasons` : le manga, puis
+ * ses adaptations.
+ */
+export async function getMangaWork(mangaId: number): Promise<Franchise> {
+  const known = new Map<number, KnownNode>();
+  await loader(known)(mangaId);
+  const self = known.get(mangaId)?.info;
+  const adaptations = (known.get(mangaId)?.edges ?? [])
+    .filter((e) => e.relationType === 'ADAPTATION' && e.type === 'ANIME' && FORWARD_FORMATS.has(e.format ?? ''))
+    .map((e) => known.get(e.id)?.info)
+    .filter((x): x is KnownNode['info'] => Boolean(x))
+    .sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
+  const part = openManga(mangaId)?.jojoPart;
+  return {
+    rootId: mangaId,
+    seasons: [...(self ? [toSeason(self)] : []), ...adaptations.map(toSeason)],
+    sources: [],
+    ...(part ? { title: jojoPartTitle(part) } : {}),
+  };
 }
 
 /**

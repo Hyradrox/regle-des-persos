@@ -14,13 +14,14 @@ test('top personnages : un personnage choisi n’est plus disponible pour les au
   await page.getByText('Résumé détaillé (en anglais)').click();
   await expect(page.getByRole('link', { name: /Traduire en français avec Google Traduction/ })).toHaveAttribute('href', /translate\.google\.com/);
 
-  await expect(page.getByRole('button', { name: /Choisissez un top Gokuu Son/ })).toBeDisabled();
-  await page.locator('label[for="top-3"]').click();
-  await expect(page.getByText('Top 3 pour Dragon Ball Z.')).toBeVisible();
+  // Pas de taille à choisir avant : le premier pris est n°1 (top 1), le suivant agrandit le top.
+  await expect(page.getByText('Prenez un personnage ci-dessous : il devient votre n°1.')).toBeVisible();
   await page.getByRole('button', { name: 'Prendre (n°1) Gokuu Son' }).click();
   await expect(page.getByText('Gokuu Son est à vous !')).toBeVisible();
+  await expect(page.locator('#top-1')).toBeChecked();
   await page.getByRole('button', { name: 'Prendre (n°2) Vegeta' }).click();
   await expect(page.locator('.slot').nth(1)).toContainText('Vegeta');
+  await expect(page.locator('#top-2')).toBeChecked();
   // Monter Vegeta en n°1.
   await page.getByRole('button', { name: 'Monter Vegeta' }).click();
   await expect(page.locator('.slot').first()).toContainText('Vegeta');
@@ -32,10 +33,13 @@ test('top personnages : un personnage choisi n’est plus disponible pour les au
   await expect(goku).toContainText('Pris par Alex');
   await expect(goku.getByRole('link', { name: /Le défier/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Les tops de la famille' })).toContainText('Vegeta');
-  await page.locator('label[for="top-1"]').click();
   await page.getByRole('button', { name: 'Prendre (n°1) Piccolo' }).click();
   await expect(page.locator('.char-card', { hasText: 'Piccolo' })).toContainText('À vous : n°1');
-  await expect(page.getByRole('button', { name: /Top complet Gohan Son/ })).toBeDisabled();
+  // Top 4 choisi à la main : deux places de plus.
+  await page.locator('label[for="top-4"]').click();
+  await expect(page.getByText('Top 4 pour Dragon Ball Z.')).toBeVisible();
+  await expect(page.locator('.slot')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Prendre (n°2) Gohan Son' })).toBeEnabled();
   // Données d'AniList en cache : la deuxième visite de l'anime ne refait pas les requêtes.
   expect(stats.requests).toBeLessThanOrEqual(4);
 });

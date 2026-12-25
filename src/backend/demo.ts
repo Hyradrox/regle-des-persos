@@ -4,13 +4,13 @@
  * de supabase/schema.sql (mêmes codes d'erreur) ; tests/demo.test.ts vérifie les mêmes parties.
  */
 import { GAME_IDS } from '../domain/games';
-import { ACTIVE_DUEL, GameError, isAllowedImage, memberColor, rankingAccepts, rankingKeyValid, RANKING_SIZE, SCHEMA_VERSION, TOP_SIZES, validName } from '../domain/rules';
+import { ACTIVE_DUEL, GameError, isAllowedImage, memberColor, MIN_PASSWORD, rankingAccepts, rankingKeyValid, RANKING_SIZE, SCHEMA_VERSION, TOP_SIZES, validEmail, validName } from '../domain/rules';
 import { DEFAULT_FRAME, validBannerUrl, validFrame, validImageUrl, validMenuImages } from '../domain/profile';
-import type { AnimeTop, CharacterRef, Claim, Duel, FamilyBackup, FamilySettings, JeuxDiagnostic, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
+import type { Account, AnimeTop, CharacterRef, Claim, DeleteRequest, DeleteResult, Duel, FamilyBackup, FamilySettings, JeuxDiagnostic, LibraryEntry, Me, MediaRef, Member, ProfilePatch, RankingEntry, RankingKey, TopCharacter, TopSize } from '../types';
 import { emitChange } from './events';
 import type { Backend, LibraryInput } from './types';
-import { freePokemonRank, pokemonRankAllowed, TEAM_SIZE } from '../domain/pokemon';
-import { decodePokemonClaim, isUniverse, pokemonGameOf, universeOf, type Universe } from '../domain/universe';
+import { freePokemonRank, isRetiredPokemonWork, pokemonGameAllowed, pokemonRankAllowed, TEAM_SIZE } from '../domain/pokemon';
+import { decodePokemonClaim, isUniverse, pokemonGameOf, pokemonGameWork, universeOf, universeTypes, type Universe } from '../domain/universe';
 import type { JeuxRequest } from '../../supabase/functions/jeux';
 
 export const DEMO_KEY = 'regle-des-persos:demo:v1';
@@ -35,6 +35,8 @@ interface DemoState {
   /** Droit de trier accordé ou retiré par l'administrateur (sinon : DEMO_MEMBERS). */
   canSort?: Record<string, boolean>;
   settings?: FamilySettings;
+  /** Comptes de connexion (sinon : DEMO_MEMBERS). Le mot de passe n'est pas vérifié en démo. */
+  accounts?: Account[];
 }
 
 export interface KeyValueStore {
@@ -108,27 +110,47 @@ export class DemoBackend implements Backend {
     return this.state.tops.find((t) => t.userId === userId && t.animeId === animeId);
   }
 
-  /** Première place libre (Pokémon : selon l'espèce — équipe, légendaire ou fabuleux). */
+  /** Première place libre (Pokémon : l'équipe de 6, légendaires compris). */
   private freeRank(userId: string, animeId: number, size: number, characterId: number): number | null {
     const taken = this.state.claims.filter((c) => c.ownerId === userId && c.animeId === animeId).map((c) => c.rank);
-    if (universeOf(characterId) === 'pokemon') return freePokemonRank(decodePokemonClaim(characterId).species, taken);
+    if (universeOf(characterId) === 'pokemon') return freePokemonRank(taken);
     for (let r = 1; r <= size; r += 1) if (!taken.includes(r)) return r;
     return null;
   }
 
   /** Place permise (comme `rank_allowed` dans la base). */
   private rankAllowed(characterId: number, rank: number, size: number): boolean {
-    return universeOf(characterId) === 'pokemon' ? pokemonRankAllowed(characterId, rank) : rank >= 1 && rank <= size;
+    return universeOf(characterId) === 'pokemon' ? pokemonRankAllowed(rank) : rank >= 1 && rank <= size;
   }
 
   private static load(store: KeyValueStore): DemoState | null {
     try {
       const raw = store.getItem(DEMO_KEY);
       const state = raw ? (JSON.parse(raw) as DemoState) : null;
-      return state && Array.isArray(state.members) ? state : null;
+      return state && Array.isArray(state.members) ? DemoBackend.upgrade(state) : null;
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Démo enregistrée avec une ancienne version, comme la mise à jour de la base (version 6) : les
+   * Pokémon des anciennes places 7 (légendaire) et 8 (fabuleux) entrent dans l'équipe s'il reste
+   * de la place ; sinon, gagnés en duel, ils passent en réserve, et choisis, ils sont rendus.
+   */
+  private static upgrade(state: DemoState): DemoState {
+    const old = state.claims.filter((c) => c.characterId >= 2_000_000_000 && c.rank !== null && c.rank > TEAM_SIZE).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+    for (const c of old) {
+      const taken = state.claims.filter((x) => x.ownerId === c.ownerId && x.animeId === c.animeId).map((x) => x.rank);
+      const free = freePokemonRank(taken);
+      if (free !== null) c.rank = free;
+      else if (c.acquiredVia === 'duel') c.rank = null;
+      else {
+        for (const d of state.duels) if (ACTIVE_DUEL.includes(d.status) && (d.challengerCharacter.id === c.characterId || d.opponentCharacter.id === c.characterId)) d.status = 'annule';
+        state.claims = state.claims.filter((x) => x !== c);
+      }
+    }
+    return state;
   }
 
   /** Remet la démo à zéro (bouton du profil en mode démo). */
@@ -141,15 +163,21 @@ export class DemoBackend implements Backend {
 
   // ---------- session ----------
 
+  /** Comptes de connexion : ceux de DEMO_MEMBERS, plus ceux créés par l'administrateur. */
+  private accountList(): Account[] {
+    return (this.state.accounts ??= DEMO_MEMBERS.map((m) => ({ id: m.id, email: m.email, createdAt: null, lastSignInAt: null })));
+  }
+
   async currentUser(): Promise<Me | null> {
-    const m = DEMO_MEMBERS.find((x) => x.id === this.state.me);
-    return m ? { id: m.id, email: m.email } : null;
+    const a = this.accountList().find((x) => x.id === this.state.me);
+    return a && this.state.members.some((m) => m.id === a.id) ? { id: a.id, email: a.email } : null;
   }
 
   async signIn(email: string): Promise<void> {
-    const m = DEMO_MEMBERS.find((x) => x.email === email.trim().toLowerCase());
-    if (!m) throw Object.assign(new Error('Invalid login credentials'), { code: 'invalid_credentials' });
-    this.state.me = m.id;
+    const a = this.accountList().find((x) => x.email === email.trim().toLowerCase());
+    if (!a || !this.state.members.some((m) => m.id === a.id)) throw Object.assign(new Error('Invalid login credentials'), { code: 'invalid_credentials' });
+    this.state.me = a.id;
+    a.lastSignInAt = new Date().toISOString();
     this.save();
     for (const fn of this.auth) fn();
   }
@@ -235,9 +263,10 @@ export class DemoBackend implements Backend {
 
   async setTopSize(anime: MediaRef, size: TopSize): Promise<void> {
     const u = this.uid();
-    // Pokémon : toujours une équipe de 6 ; anime et jeux : 1, 3 ou 5.
+    // Pokémon : toujours une équipe de 6 ; anime et jeux : de 1 à 5.
     const pokemon = universeOf(anime.id) === 'pokemon';
     if (pokemon ? size !== TEAM_SIZE : !TOP_SIZES.includes(size)) throw new GameError('rang_invalide');
+    if (isRetiredPokemonWork(anime.id)) throw new GameError('jeu_retire');
     if (!validTitle(anime.title) || !validImage(anime.image) || !(anime.id > 0)) throw new GameError('donnees_invalides');
     const mine = this.state.claims.filter((c) => c.ownerId === u && c.animeId === anime.id);
     if (mine.some((c) => c.rank !== null && c.rank > size && this.locked(c.characterId))) throw new GameError('en_jeu');
@@ -253,6 +282,7 @@ export class DemoBackend implements Backend {
     const u = this.uid();
     const pokemon = universeOf(character.id) === 'pokemon';
     if (universeOf(character.id) !== universeOf(anime.id) || (pokemon && decodePokemonClaim(character.id).game !== pokemonGameOf(anime.id))) throw new GameError('donnees_invalides');
+    if (isRetiredPokemonWork(anime.id)) throw new GameError('jeu_retire');
     const top = this.topOf(u, anime.id);
     if (!top) throw new GameError('top_absent');
     const owner = this.state.claims.find((c) => c.characterId === character.id)?.ownerId;
@@ -353,6 +383,148 @@ export class DemoBackend implements Backend {
     const d = this.duel(duelId);
     if (!ACTIVE_DUEL.includes(d.status)) throw new GameError('etat_invalide');
     Object.assign(d, { status: 'annule', updatedAt: this.now() });
+    this.save();
+  }
+
+  async adminSetDisplayName(userId: string, name: string): Promise<void> {
+    this.requireAdmin();
+    if (!userId) throw new GameError('donnees_invalides');
+    if (typeof name !== 'string' || !validName(name)) throw new GameError('nom_invalide');
+    const m = this.state.members.find((x) => x.id === userId);
+    if (!m) throw new GameError('membre_introuvable');
+    m.displayName = name.trim();
+    this.save();
+  }
+
+  /** Comme admin_delete_data dans la base (mêmes vérifications, même ordre, mêmes comptes). */
+  async adminDeleteData(r: DeleteRequest): Promise<DeleteResult> {
+    this.requireAdmin();
+    const scope = r?.scope as string;
+    const work = r?.scope === 'oeuvre' ? r.workId : null;
+    if (
+      !['oeuvre', 'sujet', 'jeux_retires'].includes(scope) ||
+      !isUniverse(r.universe) ||
+      (scope === 'oeuvre' && (!Number.isInteger(work) || (work ?? 0) <= 0 || universeOf(work ?? 0) !== r.universe)) ||
+      (scope === 'jeux_retires' && r.universe !== 'pokemon')
+    ) {
+      throw new GameError('donnees_invalides');
+    }
+    const user = r.userId ?? null;
+    if (user !== null && !this.state.members.some((m) => m.id === user)) throw new GameError('membre_introuvable');
+    const mine = (id: string) => user === null || id === user;
+    const matches = (animeId: number) => (scope === 'oeuvre' ? animeId === work : scope === 'sujet' ? universeOf(animeId) === r.universe : isRetiredPokemonWork(animeId));
+    const s = this.state;
+    const ids = s.claims.filter((c) => mine(c.ownerId) && matches(c.animeId)).map((c) => c.characterId);
+    const out: DeleteResult = { tops: 0, personnages: 0, top10: 0, classements: 0, liste: 0, duels: 0 };
+
+    if (scope === 'sujet' && user === null) {
+      const kept = s.duels.filter((d) => universeOf(d.challengerCharacter.id) !== r.universe);
+      out.duels = s.duels.length - kept.length;
+      s.duels = kept;
+    } else {
+      for (const d of s.duels) {
+        if (ACTIVE_DUEL.includes(d.status) && (ids.includes(d.challengerCharacter.id) || ids.includes(d.opponentCharacter.id))) {
+          Object.assign(d, { status: 'annule', updatedAt: this.now() });
+          out.duels += 1;
+        }
+      }
+    }
+    out.personnages = ids.length;
+    s.claims = s.claims.filter((c) => !ids.includes(c.characterId));
+    const tops = s.tops.filter((t) => !(mine(t.userId) && matches(t.animeId)));
+    out.tops = s.tops.length - tops.length;
+    s.tops = tops;
+
+    // Top 10 de tous les temps : les personnages supprimés en sortent, les suivants remontent.
+    const gone = (characterId: number) => {
+      if (scope === 'sujet') return universeOf(characterId) === r.universe;
+      if (universeOf(characterId) !== 'pokemon') return ids.includes(characterId);
+      const game = decodePokemonClaim(characterId).game;
+      return scope === 'oeuvre' ? ids.includes(characterId) || (universeOf(work ?? 0) === 'pokemon' && game === pokemonGameOf(work ?? 0)) : !pokemonGameAllowed(game);
+    };
+    for (const t of s.topCharacters ?? []) {
+      if (!mine(t.userId)) continue;
+      const removed = t.entries.filter((e) => gone(e.characterId));
+      if (!removed.length) continue;
+      out.top10 += removed.length;
+      const left = t.entries.filter((e) => !gone(e.characterId));
+      for (const u of new Set(left.map((e) => universeOf(e.characterId)))) {
+        left.filter((e) => universeOf(e.characterId) === u).sort((a, b) => a.rank - b.rank).forEach((e, i) => (e.rank = i + 1));
+      }
+      t.entries = left;
+    }
+
+    // Tout un sujet : ses listes Top 10 et sa liste vu / lu / joué.
+    if (scope === 'sujet') {
+      const listOf = (key: RankingKey) => (r.universe === 'anime' ? ['anime', 'manga', 'all'].includes(key) || key.startsWith('genre:') : key === r.universe);
+      for (const x of s.rankings) if (mine(x.userId) && listOf(x.key)) out.classements += x.entries.length;
+      s.rankings = s.rankings.filter((x) => !(mine(x.userId) && listOf(x.key)));
+      const types: string[] = universeTypes(r.universe);
+      const library = s.library.filter((e) => !(mine(e.userId) && types.includes(e.type)));
+      out.liste = s.library.length - library.length;
+      s.library = library;
+    }
+    this.save();
+    return out;
+  }
+
+  // ---------- comptes ----------
+
+  async adminListAccounts(): Promise<Account[]> {
+    this.requireAdmin();
+    return clone(this.accountList());
+  }
+
+  /** Mêmes vérifications que la fonction « comptes » (mot de passe non gardé en démo). */
+  async adminCreateAccount(p: { email: string; password: string; displayName: string }): Promise<void> {
+    this.requireAdmin();
+    const email = String(p.email ?? '').trim().toLowerCase();
+    if (!validEmail(email)) throw new GameError('email_invalide');
+    if (typeof p.password !== 'string' || p.password.length < MIN_PASSWORD) throw new GameError('mdp_trop_court');
+    if (typeof p.displayName !== 'string' || !validName(p.displayName)) throw new GameError('nom_invalide');
+    const accounts = this.accountList();
+    if (accounts.some((a) => a.email === email)) throw new GameError('email_pris');
+    const id = `demo-${Date.now().toString(36)}-${Math.floor(this.random() * 1e6).toString(36)}`;
+    accounts.push({ id, email, createdAt: new Date().toISOString(), lastSignInAt: null });
+    this.state.members.push({ id, displayName: p.displayName.trim(), avatarUrl: null, color: memberColor(id), canSort: false, isAdmin: false, avatarFrame: DEFAULT_FRAME, banner: null, menuImages: {}, theme: null, themeBackground: null, themeLevel: 1 });
+    this.save();
+  }
+
+  /** Le compte visé par une modification ou une suppression (jamais celui d'un autre administrateur). */
+  private targetAccount(me: string, id: string): Account {
+    const a = this.accountList().find((x) => x.id === id);
+    if (!a) throw new GameError('compte_introuvable');
+    if (id !== me && DEMO_MEMBERS.find((d) => d.id === id)?.isAdmin) throw new GameError('compte_admin');
+    return a;
+  }
+
+  async adminUpdateAccount(id: string, p: { email?: string; password?: string }): Promise<void> {
+    const me = this.requireAdmin();
+    const email = p.email === undefined ? undefined : String(p.email).trim().toLowerCase();
+    if (email === undefined && p.password === undefined) throw new GameError('donnees_invalides');
+    if (email !== undefined && !validEmail(email)) throw new GameError('email_invalide');
+    if (p.password !== undefined && (typeof p.password !== 'string' || p.password.length < MIN_PASSWORD)) throw new GameError('mdp_trop_court');
+    const a = this.targetAccount(me, id);
+    if (email !== undefined && this.accountList().some((x) => x.email === email && x.id !== id)) throw new GameError('email_pris');
+    if (email !== undefined) a.email = email;
+    this.save();
+  }
+
+  async adminDeleteAccount(id: string): Promise<void> {
+    const me = this.requireAdmin();
+    if (id === me) throw new GameError('compte_soi_meme');
+    this.targetAccount(me, id);
+    // Comme la base : le profil et toutes ses données partent avec le compte.
+    const s = this.state;
+    s.accounts = this.accountList().filter((a) => a.id !== id);
+    s.members = s.members.filter((m) => m.id !== id);
+    s.tops = s.tops.filter((t) => t.userId !== id);
+    s.claims = s.claims.filter((c) => c.ownerId !== id);
+    s.rankings = s.rankings.filter((x) => x.userId !== id);
+    s.library = s.library.filter((e) => e.userId !== id);
+    s.duels = s.duels.filter((d) => d.challengerId !== id && d.opponentId !== id);
+    s.topCharacters = (s.topCharacters ?? []).filter((t) => t.userId !== id);
+    if (s.canSort) delete s.canSort[id];
     this.save();
   }
 
@@ -467,6 +639,7 @@ export class DemoBackend implements Backend {
     const mine = this.state.claims.find((c) => c.characterId === p.myCharacterId);
     if (!mine || mine.ownerId !== u) throw new GameError('pas_proprietaire');
     if (universeOf(p.myCharacterId) !== universeOf(p.theirCharacterId)) throw new GameError('univers_different');
+    if ([p.myCharacterId, p.theirCharacterId].some((id) => universeOf(id) === 'pokemon' && isRetiredPokemonWork(pokemonGameWork(decodePokemonClaim(id).game)))) throw new GameError('jeu_retire');
     const theirs = this.state.claims.find((c) => c.characterId === p.theirCharacterId);
     if (!theirs || theirs.ownerId !== p.opponentId) throw new GameError('etat_invalide');
     if (this.locked(mine.characterId) || this.locked(theirs.characterId)) throw new GameError('en_jeu');

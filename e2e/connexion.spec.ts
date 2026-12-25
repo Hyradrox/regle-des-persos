@@ -39,6 +39,8 @@ interface Extra {
   settings?: Record<string, unknown> | null;
   /** Réponse du relais des jeux vidéo (fonction « jeux »). */
   jeux?: { status: number; body: unknown };
+  /** Fonction « comptes » simulée : réponse selon la demande reçue. */
+  comptes?: (body: Record<string, unknown>) => { status: number; body: unknown };
 }
 
 /** `schema` : version renvoyée par schema_version() ; null = fonction absente (base pas à jour). */
@@ -70,6 +72,10 @@ async function mockSupabase(page: Page, profile: Record<string, unknown> = {}, s
       return extra.settings === null ? json(404, { code: '42P01', message: 'relation "public.settings" does not exist' }) : json(200, [extra.settings ?? { games_source: 'wikidata' }]);
     }
     if (url.pathname === '/functions/v1/jeux' && extra.jeux) return json(extra.jeux.status, extra.jeux.body);
+    if (url.pathname === '/functions/v1/comptes' && extra.comptes) {
+      const r = extra.comptes(req.postDataJSON() as Record<string, unknown>);
+      return json(r.status, r.body);
+    }
     if (url.pathname.startsWith('/rest/v1/')) return json(200, []);
     return json(404, { message: 'non simulé' });
   });
@@ -194,6 +200,61 @@ test('administrateur : droit de trier, source des jeux avec test IGDB, sauvegard
   expect(backup.application).toBe('regle-des-persos');
   expect(backup.schemaVersion).toBe(SCHEMA_VERSION);
   expect(backup.tables.profiles).toHaveLength(1);
+});
+
+test('administrateur : comptes de la famille (fonction « comptes »), pseudo, suppression de données', async ({ page }) => {
+  const received: Record<string, unknown>[] = [];
+  const calls = await mockSupabase(page, { is_admin: true }, SCHEMA_VERSION, {
+    comptes: (body) => {
+      received.push(body);
+      if (body.op === 'liste') return { status: 200, body: { comptes: [{ id: USER_ID, email: EMAIL, createdAt: '2026-01-01T10:00:00Z', lastSignInAt: '2026-12-24T20:00:00Z' }] } };
+      if (body.op === 'creer' && body.email === EMAIL) return { status: 422, body: { error: 'email_pris' } };
+      return { status: 200, body: { ok: true } };
+    },
+  });
+  await mockAniList(page);
+  await login(page);
+  await expect(page.locator('main h1')).toHaveText('Bonjour lea');
+  await page.goto('./#/admin');
+  await expect(page.locator('main h1')).toHaveText('Administration');
+  const accounts = page.getByRole('region', { name: 'Comptes de la famille' });
+  await expect(accounts).toContainText(EMAIL);
+  await expect(accounts).toContainText('Dernière connexion le 24 décembre 2026');
+
+  // Créer un compte : adresse déjà prise (message clair), puis une autre.
+  await accounts.getByRole('button', { name: 'Créer un compte' }).click();
+  await accounts.getByLabel('Pseudo').fill('Zoé');
+  await accounts.getByLabel('Adresse e-mail').fill(EMAIL);
+  await accounts.getByLabel('Mot de passe', { exact: true }).fill('mot-de-passe-zoe');
+  await accounts.getByRole('button', { name: 'Créer le compte' }).click();
+  await expect(page.getByText('Cette adresse e-mail a déjà un compte.')).toBeVisible();
+  await accounts.getByLabel('Adresse e-mail').fill('zoe@example.org');
+  await accounts.getByRole('button', { name: 'Créer le compte' }).click();
+  await expect(accounts.getByText('Compte créé pour Zoé (zoe@example.org).', { exact: false })).toBeVisible();
+  await expect(accounts.locator('.password-shown')).toHaveText('mot-de-passe-zoe');
+  expect(received).toContainEqual({ op: 'creer', email: 'zoe@example.org', password: 'mot-de-passe-zoe', pseudo: 'Zoé' });
+  await expectAccessible(page);
+
+  // Modifier : nouveau mot de passe (fonction « comptes »), pseudo (base).
+  await accounts.getByRole('button', { name: 'Modifier lea' }).click();
+  await accounts.getByLabel('Nouveau mot de passe').fill('nouveau-mot-de-passe');
+  await accounts.getByRole('button', { name: 'Changer le mot de passe' }).click();
+  await expect.poll(() => received.find((b) => b.op === 'modifier')).toEqual({ op: 'modifier', id: USER_ID, password: 'nouveau-mot-de-passe' });
+  await accounts.getByLabel('Pseudo').fill('Léa');
+  await accounts.getByRole('button', { name: 'Changer le pseudo' }).click();
+  await expect.poll(() => calls.rpc.find((c) => c.name === 'admin_set_display_name')?.body).toEqual({ p_user: USER_ID, p_name: 'Léa' });
+  // Son propre compte ne se supprime pas.
+  await expect(accounts.getByRole('button', { name: 'Supprimer le compte' })).toHaveCount(0);
+
+  // Tout Pokémon, toute la famille : il faut taper SUPPRIMER.
+  const wipe = page.getByRole('region', { name: 'Supprimer des données' });
+  await wipe.getByLabel('Sujet').selectOption('pokemon');
+  await wipe.getByRole('button', { name: /^Tout supprimer/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Supprimer', exact: true })).toBeDisabled();
+  await dialog.getByLabel(/Pour confirmer, tapez/).fill('supprimer');
+  await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect.poll(() => calls.rpc.find((c) => c.name === 'admin_delete_data')?.body).toEqual({ p_scope: 'sujet', p_universe: 'pokemon', p_work: null, p_user: null });
 });
 
 test('sans être administrateur : pas de lien, et la page le refuse', async ({ page }) => {

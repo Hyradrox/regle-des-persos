@@ -1,6 +1,7 @@
 /**
  * Défilé, sujet jeux vidéo : les jeux les plus connus passent un par un (seulement ceux qui ont des
- * personnages), on touche ses préférés dans l'ordre, le top est enregistré tout seul.
+ * personnages), on touche ses préférés dans l'ordre (1 à 5) puis « Valider ». Les jeux passés
+ * et ceux où l'on a déjà un top ou des personnages (même gagnés en duel) ne reviennent pas.
  */
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -10,14 +11,14 @@ import { gameKey, workPath } from '../../domain/universe';
 import { gameRef } from '../../jeux/client';
 import { GameCredit } from '../../jeux/Credit';
 import { defileGames, GAME_SORTS, gameSource, SOURCE_NAME } from '../../jeux/source';
-import type { Member, TopSize } from '../../types';
+import type { Member } from '../../types';
 import { EmptyState, ErrorBox, PageHeader, SkeletonGrid } from '../../ui/components/basics';
 import { useData } from '../../ui/useData';
 import { useGameCharacters } from '../../ui/useGameCharacters';
-import { PickStage, readJson, SizePicker, writeJson } from '../defile/common';
+import { PickStage, readJson, writeJson } from '../defile/common';
 
 
-function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: MediaCardInfo; size: TopSize; memberById: Map<string, Member>; meId: string; onDone: () => void; onSkip: () => void }) {
+function GameStage({ game, memberById, meId, onDone, onSkip }: { game: MediaCardInfo; memberById: Map<string, Member>; meId: string; onDone: () => void; onSkip: () => void }) {
   const chars = useGameCharacters(gameKey(game.id));
   return (
     <PickStage
@@ -27,7 +28,6 @@ function GameStage({ game, size, memberById, meId, onDone, onSkip }: { game: Med
       meta={game.genres.slice(0, 3).join(' · ')}
       backdrop={game.image}
       chars={chars}
-      size={size}
       memberById={memberById}
       meId={meId}
       thisWork="ce jeu"
@@ -43,7 +43,6 @@ export function GamesDefile() {
   const canSort = Boolean(self?.canSort);
   const [chosen, setChosen] = useState<string>(() => readJson<string>('tri-jeux', GAME_SORTS[gameSource()][0].id));
   const tri = canSort && GAME_SORTS[gameSource()].some((t) => t.id === chosen) ? chosen : GAME_SORTS[gameSource()][0].id;
-  const [size, setSize] = useState<TopSize>(() => readJson<TopSize>('taille', 3));
   const [pageCount, setPageCount] = useState(1);
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:jeux:${me.id}`, []));
   const [done, setDone] = useState<number[]>([]);
@@ -51,7 +50,11 @@ export function GamesDefile() {
 
   // Pages de 50 jeux, sans ceux qui n'ont pas de personnages connus.
   const pages = useData(() => Promise.all(Array.from({ length: pageCount }, (_, i) => defileGames(backend, i + 1, tri))), [pageCount, tri], { live: false });
-  const tops = useData(async () => new Set((await backend.topsOf(me.id)).map((t) => t.animeId)), [backend, me.id]);
+  // Jeux où j'ai déjà un top ou des personnages (choisis ou gagnés en duel).
+  const tops = useData(async () => {
+    const [list, claims] = await Promise.all([backend.topsOf(me.id), backend.claimsOf(me.id)]);
+    return new Set([...list.map((t) => t.animeId), ...claims.map((c) => c.animeId)]);
+  }, [backend, me.id]);
   const games = (pages.data ?? []).flatMap((p) => p.items);
   const hasNext = pages.data?.[pages.data.length - 1]?.hasNext ?? false;
   const handled = (id: number) => skipped.includes(id) || done.includes(id) || Boolean(tops.data?.has(id));
@@ -67,14 +70,6 @@ export function GamesDefile() {
   const header = (
     <PageHeader title="Défilé" subtitle="Les jeux vidéo passent un par un : choisissez vos personnages préférés.">
       <div className="defile-toolbar">
-        <SizePicker
-          size={size}
-          what="jeu"
-          onChange={(v) => {
-            setSize(v);
-            writeJson('taille', v);
-          }}
-        />
         <details className="defile-settings">
           <summary>Réglages</summary>
           <div className="defile-settings-panel">
@@ -152,7 +147,6 @@ export function GamesDefile() {
           <GameStage
             key={current.id}
             game={current}
-            size={size}
             memberById={memberById}
             meId={me.id}
             onDone={() => {

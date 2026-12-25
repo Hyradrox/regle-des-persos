@@ -31,7 +31,12 @@ export const JOJO = [
   jojo(21450, "JoJo's Bizarre Adventure: Diamond is Unbreakable", 2016),
 ];
 
-/** Liens entre saisons : L'Attaque des Titans saison 1 → saison 2 ; JoJo, d'une saison à l'autre. */
+/** Manga ouverts (leur top se fait sur le manga) : JoJo parties 8 et 9 (sans anime), Gantz (et son anime). */
+const openManga = (id: number, title: string, year: number) => ({ id, type: 'MANGA', title: { romaji: title, english: title, native: null }, coverImage: { large: IMG(`media/manga/cover/medium/bx${id}.png`) }, format: 'MANGA', startDate: { year }, genres: ['Action'], averageScore: 85 });
+export const OPEN_MANGA = [openManga(55515, 'JoJolion', 2011), openManga(138072, 'The JOJOLands', 2023), openManga(30564, 'Gantz', 2000)];
+const GANTZ = { id: 384, type: 'ANIME', title: { romaji: 'Gantz', english: 'Gantz', native: null }, coverImage: { large: IMG('media/anime/cover/medium/bx384.png') }, format: 'TV', startDate: { year: 2004 }, genres: ['Action', 'Sci-Fi'], averageScore: 70 };
+
+/** Liens entre saisons : L'Attaque des Titans saison 1 → saison 2 ; JoJo, d'une saison à l'autre ; Gantz. */
 const LINKS: Record<number, { type: string; to: number }[]> = {
   16498: [{ type: 'SEQUEL', to: 20958 }, { type: 'SOURCE', to: 53390 }],
   20958: [{ type: 'PREQUEL', to: 16498 }, { type: 'SOURCE', to: 53390 }],
@@ -40,9 +45,11 @@ const LINKS: Record<number, { type: string; to: number }[]> = {
   20474: [{ type: 'PREQUEL', to: 14719 }, { type: 'SEQUEL', to: 20799 }],
   20799: [{ type: 'PREQUEL', to: 20474 }, { type: 'SEQUEL', to: 21450 }],
   21450: [{ type: 'PREQUEL', to: 20799 }],
+  384: [{ type: 'SOURCE', to: 30564 }],
+  30564: [{ type: 'ADAPTATION', to: 384 }],
 };
 const ALL_ANIME = [...ANIME, SEQUEL, ...JOJO, NARUTO];
-const ALL = [...ALL_ANIME, AOT_MANGA];
+const ALL = [...ALL_ANIME, AOT_MANGA, ...OPEN_MANGA, GANTZ];
 
 export const CHARACTERS: Record<number, { id: number; name: string; role: string }[]> = {
   16498: [
@@ -81,6 +88,14 @@ export const CHARACTERS: Record<number, { id: number; name: string; role: string
   21450: [
     { id: 18587, name: 'Josuke Higashikata', role: 'MAIN' },
     { id: 4003, name: 'Jotaro Kujo', role: 'SUPPORTING' },
+  ],
+  55515: [{ id: 88001, name: 'Yasuho Hirose', role: 'MAIN' }],
+  138072: [{ id: 88002, name: 'Jodio Joestar', role: 'MAIN' }],
+  // Gantz : l'anime n'adapte que le début ; Masaru Kato est aussi dans le manga.
+  384: [{ id: 3001, name: 'Kei Kurono', role: 'MAIN' }],
+  30564: [
+    { id: 3001, name: 'Kei Kurono', role: 'MAIN' },
+    { id: 3002, name: 'Masaru Kato', role: 'MAIN' },
   ],
 };
 

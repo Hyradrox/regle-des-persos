@@ -51,17 +51,22 @@ export function loadPokemon(): Promise<PokemonData> {
 }
 
 /**
- * Pokémon proposés dans un jeu : l'équipe parmi son Pokédex (sans légendaires ni fabuleux) ; les
- * légendaires et fabuleux de son Pokédex, ou à défaut tous ceux connus à sa génération.
+ * Pokémon proposés dans un jeu, pour l'équipe de 6 : tout son Pokédex (DLC compris), légendaires et
+ * fabuleux compris. Si son Pokédex n'a aucun légendaire (ou aucun fabuleux), ceux connus à sa
+ * génération s'ajoutent à la fin (Épée et Bouclier n'a aucun fabuleux dans son Pokédex).
  */
-export function gamePools(data: PokemonData, game: PokemonGame): { team: PokemonSpecies[]; legendaries: PokemonSpecies[]; mythicals: PokemonSpecies[] } {
+export function gamePools(data: PokemonData, game: PokemonGame): { all: PokemonSpecies[]; legendaries: PokemonSpecies[]; mythicals: PokemonSpecies[] } {
   const inDex = game.dex.map((id) => data.species.get(id)).filter((s): s is PokemonSpecies => Boolean(s));
   const upToGen = [...data.species.values()].filter((s) => s.gen <= game.gen);
   const pick = (kind: PokemonKind) => {
     const own = inDex.filter((s) => s.kind === kind);
     return own.length ? own : upToGen.filter((s) => s.kind === kind);
   };
-  return { team: inDex.filter((s) => s.kind === 'normal'), legendaries: pick('legendaire'), mythicals: pick('fabuleux') };
+  const legendaries = pick('legendaire');
+  const mythicals = pick('fabuleux');
+  const inDexIds = new Set(inDex.map((s) => s.id));
+  const extra = [...legendaries, ...mythicals].filter((s) => !inDexIds.has(s.id)).sort((a, b) => a.id - b.id);
+  return { all: [...inDex, ...extra], legendaries, mythicals };
 }
 
 /** Le jeu, comme œuvre de la base (équipe, liste, Top 10 jeux Pokémon). */

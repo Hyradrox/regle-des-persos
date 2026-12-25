@@ -61,52 +61,62 @@ test('jeux vidéo : d’un jeu à l’autre, jamais les personnages du précéde
   await expect(page.locator('.char-card', { hasText: 'Link' })).toHaveCount(0);
 });
 
-test('Pokémon : une équipe de 6, un légendaire, un fabuleux ; un Pokémon a un seul dresseur par jeu', async ({ page }) => {
+test('Pokémon : une équipe de 6 par jeu, légendaires et fabuleux compris ; un Pokémon a un seul dresseur par jeu', async ({ page }) => {
   await start(page, 'Robin');
   await chooseUniverse(page, 'Pokémon');
   await open(page, '/explorer');
-  await expect(page.getByRole('heading', { name: '1ʳᵉ génération' })).toBeVisible();
-  await page.getByRole('link', { name: 'Pokémon Rouge et Bleu' }).click();
-  await expect(page.locator('main h1')).toHaveText('Pokémon Rouge et Bleu');
+  await expect(page.getByRole('heading', { name: '3ᵉ génération' })).toBeVisible();
+  // Les anciens jeux ne sont plus proposés ; les Légendes, si.
+  await expect(page.getByRole('link', { name: 'Pokémon Rouge et Bleu' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Pokémon Légendes : Arceus' })).toBeVisible();
+  await page.getByRole('link', { name: 'Pokémon Rouge Feu et Vert Feuille' }).click();
+  await expect(page.locator('main h1')).toHaveText('Pokémon Rouge Feu et Vert Feuille');
   const grid = page.locator('.poke-grid');
   // La recherche (sans accents) trouve aussi les Pokémon au-delà des 120 premiers affichés.
   const search = page.getByLabel('Chercher (nom ou numéro)');
-  for (const name of ['Bulbizarre', 'Salamèche', 'Carapuce', 'Pikachu', 'Évoli', 'Ronflex']) {
+  for (const name of ['Bulbizarre', 'Salamèche', 'Pikachu', 'Évoli']) {
     await search.fill(name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
     await grid.getByRole('button', { name: new RegExp(`^${name} n°`) }).click();
     await expect(page.getByText(`${name} rejoint votre équipe !`).last()).toBeVisible();
   }
-  await expect(page.locator('.team-slot').nth(5)).toContainText('Ronflex');
-  // Équipe complète : plus de Pokémon « normal ».
   await search.fill('');
-  await expect(grid.getByRole('button', { name: /^Rattata n°/ })).toBeDisabled();
+  // Légendaire et fabuleux entrent dans l'équipe comme les autres.
   await page.getByRole('button', { name: /^Légendaires/ }).click();
   await grid.getByRole('button', { name: /^Mewtwo n°/ }).click();
-  await expect(page.getByText('Mewtwo est votre légendaire !')).toBeVisible();
+  await expect(page.getByText('Mewtwo rejoint votre équipe !').last()).toBeVisible();
   await page.getByRole('button', { name: /^Fabuleux/ }).click();
   await grid.getByRole('button', { name: /^Mew n°/ }).click();
-  await expect(page.locator('.team-slot-special').nth(1)).toContainText('Mew');
+  await expect(page.locator('.team-slot').nth(5)).toContainText('Mew');
+  await expect(page.locator('.team-slot-special')).toHaveCount(2);
+  // Équipe complète (6) : plus personne, même pas un légendaire.
+  await page.getByRole('button', { name: /^Légendaires/ }).click();
+  await expect(grid.getByRole('button', { name: /^Artikodin n°/ })).toBeDisabled();
+  await page.getByRole('button', { name: /^Tous/ }).click();
+  await expect(grid.getByRole('button', { name: /^Rattata n°/ })).toBeDisabled();
   await expectAccessible(page);
-
-  // Sam : Pikachu est pris dans Rouge et Bleu, mais libre dans Jaune.
-  await switchTo(page, 'Sam');
+  // Un ancien jeu : plus proposé.
   await open(page, '/pokemon/1');
+  await expect(page.locator('main h1')).toHaveText('Jeu non proposé');
+
+  // Sam : Pikachu est pris dans Rouge Feu et Vert Feuille, mais libre dans HeartGold et SoulSilver.
+  await switchTo(page, 'Sam');
+  await open(page, '/pokemon/7');
   const pika = page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ });
   await expect(pika).toBeDisabled();
   await expect(pika).toContainText('À Robin');
-  await open(page, '/pokemon/2');
+  await open(page, '/pokemon/10');
   await page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
   // (Le message de Robin peut encore être affiché : on vérifie l'équipe elle-même.)
   await expect(page.locator('.team-slot').first()).toContainText('Pikachu');
 
   // La page de Robin, sujet Pokémon : son équipe.
   await open(page, '/membre/demo-0004-robin');
-  const team = page.locator('.anime-top', { hasText: 'Pokémon Rouge et Bleu' });
-  await expect(team).toContainText('6/6 + L + F');
+  const team = page.locator('.anime-top', { hasText: 'Pokémon Rouge Feu et Vert Feuille' });
+  await expect(team).toContainText('6/6');
   await expect(team).toContainText('Mewtwo');
   // Le tri de la page dit combien de personnages il y a dans chaque sujet.
   const voir = page.getByRole('group', { name: 'Voir :' });
-  await expect(voir.getByRole('button', { name: /^Pokémon 8 personnages$/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(voir.getByRole('button', { name: /^Pokémon 6 personnages$/ })).toHaveAttribute('aria-pressed', 'true');
   // Même page, sujet anime : rien de Pokémon ; le choix est gardé dans l'adresse.
   await voir.getByRole('button', { name: /^Anime & manga/ }).click();
   await expect(page).toHaveURL(/sujet=anime/);
@@ -140,20 +150,20 @@ test('défilé : jeux vidéo (seulement ceux avec des personnages), puis Pokémo
   const title = stage.getByRole('heading', { level: 2 });
   // Les jeux connus avec des personnages, du plus connu au moins connu.
   await expect(title).toHaveText(DEFILE_GAMES[0]);
-  await page.locator('label[for="defile-1"]').click();
   await stage.getByRole('button', { name: /Héros/ }).click();
+  await stage.getByRole('button', { name: 'Valider le top 1' }).click();
   await expect(title).toHaveText(DEFILE_GAMES[1]);
   await page.getByRole('button', { name: 'Passer ce jeu' }).click();
   await expect(title).toHaveText(DEFILE_GAMES[2]);
 
   await chooseUniverse(page, 'Pokémon');
   await open(page, '/defile');
-  await expect(title).toHaveText('Pokémon Rouge et Bleu');
+  await expect(title).toHaveText('Pokémon Rouge Feu et Vert Feuille');
   await stage.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
   await expect(page.getByText('Pikachu rejoint votre équipe !').last()).toBeVisible();
-  await expect(title).toHaveText('Pokémon Rouge et Bleu'); // on reste sur le jeu pour finir l'équipe
+  await expect(title).toHaveText('Pokémon Rouge Feu et Vert Feuille'); // on reste sur le jeu pour finir l'équipe
   await page.getByRole('button', { name: 'Jeu suivant' }).click();
-  await expect(title).toHaveText('Pokémon Jaune');
+  await expect(title).toHaveText('Pokémon Or HeartGold et Argent SoulSilver');
   await expectAccessible(page);
 });
 
@@ -165,7 +175,7 @@ test('tournoi et duels par sujet : Top 10 Pokémon à part ; on ne mise qu’un 
   await page.getByRole('button', { name: 'Prendre (n°1) Gokuu Son' }).click();
   await expect(page.getByText('Gokuu Son est à vous !')).toBeVisible();
   await chooseUniverse(page, 'Pokémon');
-  await open(page, '/pokemon/1');
+  await open(page, '/pokemon/7');
   for (const name of ['Salamèche', 'Carapuce']) {
     await page.locator('.poke-grid').getByRole('button', { name: new RegExp(`^${name} n°`) }).click();
     await expect(page.getByText(`${name} rejoint votre équipe !`).last()).toBeVisible();
@@ -181,7 +191,7 @@ test('tournoi et duels par sujet : Top 10 Pokémon à part ; on ne mise qu’un 
 
   // Un défi Pokémon ne propose que des Pokémon (pas Gokuu).
   await switchTo(page, 'Alex');
-  await open(page, '/pokemon/1');
+  await open(page, '/pokemon/7');
   await page.locator('.poke-grid').getByRole('button', { name: /^Pikachu n°/ }).click();
   await expect(page.getByText('Pikachu rejoint votre équipe !').last()).toBeVisible();
   await page.locator('.poke-grid li', { hasText: 'Salamèche' }).getByRole('link', { name: /Défier/ }).click();

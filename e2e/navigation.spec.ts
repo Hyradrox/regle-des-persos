@@ -22,7 +22,11 @@ const PAGES: [string, string][] = [
   ['/page/inexistante', 'Page introuvable'],
   ['/jeu/7346', 'The Legend of Zelda: Breath of the Wild'],
   ['/jeu/Q17185964', 'The Legend of Zelda: Breath of the Wild'],
-  ['/pokemon/1', 'Pokémon Rouge et Bleu'],
+  ['/pokemon/7', 'Pokémon Rouge Feu et Vert Feuille'],
+  ['/pokemon/1', 'Jeu non proposé'],
+  ['/manga/30564', 'Gantz'],
+  ['/anime/384', 'Gantz'],
+  ['/manga/55515', 'JoJolion'],
 ];
 
 for (const [path, title] of PAGES) {

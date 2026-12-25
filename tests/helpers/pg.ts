@@ -6,7 +6,8 @@ export interface TestDb {
   pg: PGlite;
   as<T>(sub: string | null, fn: (tx: Transaction) => Promise<T>): Promise<T>;
   rpc<T = unknown>(sub: string | null, fn: string, args: unknown[]): Promise<T>;
-  addUser(id: string, email: string): Promise<void>;
+  /** `meta` : métadonnées du compte (le pseudo choisi par l'administrateur, comme la fonction « comptes »). */
+  addUser(id: string, email: string, meta?: Record<string, unknown>): Promise<void>;
 }
 
 /**
@@ -19,7 +20,7 @@ export async function createDb(users: [string, string][], upgrade?: { oldSchema:
     create role anon nologin;
     create role authenticated nologin;
     create schema auth;
-    create table auth.users (id uuid primary key, email text);
+    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated;
@@ -28,8 +29,8 @@ export async function createDb(users: [string, string][], upgrade?: { oldSchema:
     alter default privileges in schema public grant all on tables to anon, authenticated;
     alter default privileges in schema public grant execute on functions to anon, authenticated;
   `);
-  const addUser = async (id: string, email: string) => {
-    await pg.query('insert into auth.users values ($1, $2)', [id, email]);
+  const addUser = async (id: string, email: string, meta?: Record<string, unknown>) => {
+    await pg.query('insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)', [id, email, meta ? JSON.stringify(meta) : null]);
   };
   for (const [id, email] of users) await addUser(id, email);
   const sql = readFileSync('supabase/schema.sql', 'utf8');

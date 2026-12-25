@@ -1,10 +1,12 @@
 /**
- * Page d'une œuvre : infos AniList, ma liste vu / lu, ajout à un Top 10 et, pour un anime,
- * le top de personnages (un personnage n'appartient qu'à une seule personne).
+ * Page d'une œuvre : infos AniList, ma liste vu / lu, ajout à un Top 10 et, pour un anime (ou un
+ * manga ouvert : Gantz, JoJo parties 8 et 9), le top de personnages (un personnage n'appartient
+ * qu'à une seule personne).
  */
 import { Link, Navigate, useParams } from 'react-router';
 import { getMedia } from '../anilist/client';
-import { animeOfManga, franchiseSummary, getFranchise, type Franchise, type FranchisePart } from '../anilist/franchise';
+import { animeOfManga, franchiseSummary, getFranchise, getMangaWork, JOJO_TV_ID, type Franchise, type FranchisePart } from '../anilist/franchise';
+import { openManga, openMangaAmong, type OpenManga } from '../domain/manga';
 import { frenchInfos, frenchSummary, googleTranslateUrl } from '../anilist/french';
 import { formatLabel, mediaStatusLabel } from '../anilist/map';
 import { genreLabel } from '../domain/genres';
@@ -37,9 +39,13 @@ function JojoParts({ parts, currentRootId }: { parts: FranchisePart[]; currentRo
             {p.rootId === currentRootId ? (
               <span className="part-current" aria-current="page">
                 {p.label}
+                {p.manga ? ' (manga)' : ''}
               </span>
             ) : (
-              <Link to={`/anime/${p.rootId}`}>{p.label}</Link>
+              <Link to={`/${p.manga ? 'manga' : 'anime'}/${p.rootId}`}>
+                {p.label}
+                {p.manga ? ' (manga)' : ''}
+              </Link>
             )}
           </li>
         ))}
@@ -54,6 +60,23 @@ function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }
   if (franchise.error) return <ErrorBox error={franchise.error} onRetry={franchise.reload} />;
   if (!franchise.data) return <SkeletonGrid count={6} label="Recherche des saisons…" />;
   const { rootId, seasons, title, parts } = franchise.data;
+  // Gantz : l'anime n'adapte qu'une partie du manga ; le top se fait sur le manga.
+  const toManga = openMangaAmong((franchise.data.sources ?? []).map((s) => s.id));
+  if (toManga) {
+    return (
+      <section className="card card-accent stack" aria-labelledby="season-title">
+        <h2 id="season-title" className="card-title">
+          Personnages
+        </h2>
+        <p>Les personnages de {toManga.name} se choisissent sur le manga : l’anime n’en adapte qu’une partie. Ceux de l’anime y sont réunis avec ceux du manga.</p>
+        <p>
+          <Link className="btn btn-primary" to={`/manga/${toManga.id}`}>
+            Choisir mes persos sur le manga {toManga.name}
+          </Link>
+        </p>
+      </section>
+    );
+  }
   if (rootId !== media.id) {
     const root = seasons.find((s) => s.id === rootId);
     return (
@@ -112,6 +135,40 @@ function AnimeCharacters({ media, ref_ }: { media: MediaDetail; ref_: MediaRef }
       ) : null}
       {/* Une partie de JoJo est enregistrée sous son titre de partie (regroupement dans les profils). */}
       <AnimeCharacterTop anime={title ? { ...ref_, title } : ref_} franchise={franchise.data} />
+    </>
+  );
+}
+
+/** Manga ouvert (Gantz, JoJo parties 8 et 9) : son propre top, avec les personnages des anime qui l'adaptent. */
+function OpenMangaCharacters({ media, ref_, open }: { media: MediaDetail; ref_: MediaRef; open: OpenManga }) {
+  const work = useData<Franchise>(() => getMangaWork(media.id), [media.id], { live: false });
+  // JoJo : la liste des parties (la chaîne des anime, gardée une semaine en cache).
+  const jojo = useData(() => (open.jojoPart ? getFranchise(JOJO_TV_ID) : Promise.resolve(null)), [open.jojoPart], { live: false });
+  if (work.error) return <ErrorBox error={work.error} onRetry={work.reload} />;
+  if (!work.data) return <SkeletonGrid count={6} label="Chargement des personnages…" />;
+  const adaptations = work.data.seasons.filter((s) => s.id !== media.id);
+  return (
+    <>
+      {jojo.data?.parts ? <JojoParts parts={jojo.data.parts} currentRootId={media.id} /> : null}
+      {adaptations.length ? (
+        <details className="card seasons">
+          <summary>Avec les personnages de l’anime ({adaptations.length})</summary>
+          <ol className="season-list">
+            {adaptations.map((s) => (
+              <li key={s.id}>
+                <Link to={`/anime/${s.id}`}>{s.title}</Link>
+                <span className="muted">
+                  {' '}
+                  · {formatLabel(s.format)}
+                  {s.year ? ` ${s.year}` : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+      {/* Une partie de JoJo est enregistrée sous son titre de partie (regroupement dans les profils). */}
+      <AnimeCharacterTop anime={work.data.title ? { ...ref_, title: work.data.title } : ref_} franchise={work.data} />
     </>
   );
 }
@@ -213,7 +270,7 @@ function Detail({ media }: { media: MediaDetail }) {
           </a>
         </details>
       ) : null}
-      {media.type === 'ANIME' ? <AnimeCharacters media={media} ref_={ref} /> : <MangaCharacters media={media} />}
+      {media.type === 'ANIME' ? <AnimeCharacters media={media} ref_={ref} /> : openManga(media.id) ? <OpenMangaCharacters media={media} ref_={ref} open={openManga(media.id) as OpenManga} /> : <MangaCharacters media={media} />}
     </>
   );
 }

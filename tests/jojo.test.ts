@@ -1,7 +1,9 @@
 /** JoJo : découpage par partie (chaîne réelle d'AniList, relevée en décembre 2026). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearAniListCache, resetRateLimitForTests } from '../src/anilist/client';
-import { getFranchise, jojoPart, type Franchise, type SeasonInfo } from '../src/anilist/franchise';
+import { getFranchise, getMangaWork, jojoPart, type Franchise, type SeasonInfo } from '../src/anilist/franchise';
+import { isOpenManga, JOJO_MANGA_PARTS, openMangaAmong } from '../src/domain/manga';
+import { workPath, workType } from '../src/domain/universe';
 import { groupJojoParts, isJojoTitle, jojoPartLabel, jojoPartNumber, jojoPartTitle, jojoSection } from '../src/domain/jojo';
 
 const CHAIN: [number, string, string, number][] = [
@@ -54,6 +56,13 @@ describe('parties de JoJo', () => {
       'Partie 5 : Golden Wind',
       'Partie 6 : Stone Ocean',
       'Partie 7 : Steel Ball Run',
+      'Partie 8 : JoJolion',
+      'Partie 9 : The JOJOLands',
+    ]);
+    // Les parties 8 et 9 n'existent qu'en manga : elles mènent à la page du manga.
+    expect(f?.parts?.slice(6).map((p) => [p.rootId, p.manga, p.seasons.length])).toEqual([
+      [55515, true, 0],
+      [138072, true, 0],
     ]);
     expect(jojoPart(FULL, 14719)?.seasons.map((s) => s.id)).toEqual([14719]);
   });
@@ -112,6 +121,50 @@ describe('JoJo depuis AniList', () => {
     expect(f.rootId).toBe(190327);
     expect(f.title).toBe('JoJo’s Bizarre Adventure – Partie 7 : Steel Ball Run');
     expect(f.seasons.map((s) => s.id)).toEqual([190327, 210482, 220622]);
-    expect(f.parts).toHaveLength(6);
+    expect(f.parts).toHaveLength(8);
+  }, 30_000);
+});
+
+describe('manga ouverts : Gantz, JoJolion, The JOJOLands', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('ont leur page de manga, les autres manga non', () => {
+    expect([30564, 55515, 138072].map(isOpenManga)).toEqual([true, true, true]);
+    expect(isOpenManga(30872)).toBe(false); // Stardust Crusaders (manga) : son top se fait sur l'anime.
+    expect(workType(55515)).toBe('MANGA');
+    expect(workPath(138072)).toBe('/manga/138072');
+    expect(workPath(384)).toBe('/anime/384');
+    expect(JOJO_MANGA_PARTS.map((m) => m.jojoPart)).toEqual([8, 9]);
+    // L'anime Gantz renvoie à son manga.
+    expect(openMangaAmong([30564])?.name).toBe('Gantz');
+    expect(openMangaAmong([30872, 31517])).toBeUndefined();
+  });
+
+  /** Gantz sur AniList (relevé en décembre 2026) : le manga, la série de 2004, sa suite et le film. */
+  function stubGantz() {
+    const n = (id: number, type: string, format: string, title: string, year: number) => ({ id, type, format, title: { english: title }, startDate: { year } });
+    const manga = {
+      ...n(30564, 'MANGA', 'MANGA', 'Gantz', 2000),
+      relations: {
+        edges: [
+          { relationType: 'ADAPTATION', node: n(21496, 'ANIME', 'MOVIE', 'GANTZ:O', 2016) },
+          { relationType: 'ADAPTATION', node: n(384, 'ANIME', 'TV', 'Gantz', 2004) },
+          { relationType: 'ADAPTATION', node: n(395, 'ANIME', 'TV', 'Gantz 2nd Stage', 2004) },
+          { relationType: 'ADAPTATION', node: n(9999, 'ANIME', 'MUSIC', 'Clip', 2005) },
+          { relationType: 'SPIN_OFF', node: n(97920, 'MANGA', 'MANGA', 'Gantz:G', 2015) },
+        ],
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: { Media: manga } }), { status: 200 })));
+  }
+
+  it('le top de Gantz se fait sur le manga, avec les anime qui l’adaptent, du plus ancien au plus récent', async () => {
+    clearAniListCache();
+    resetRateLimitForTests();
+    stubGantz();
+    const w = await getMangaWork(30564);
+    expect(w.rootId).toBe(30564);
+    expect(w.seasons.map((s) => s.id)).toEqual([30564, 384, 395, 21496]);
+    expect(w.title).toBeUndefined();
   }, 30_000);
 });

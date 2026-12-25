@@ -106,9 +106,21 @@ describe('comptes et profils', () => {
 });
 
 describe('tops de personnages : un personnage, un seul propriétaire', () => {
-  it('il faut d’abord choisir la taille du top', async () => {
+  it('il faut d’abord choisir la taille du top, de 1 à 5', async () => {
     await expect(claim(A, 100, 1001)).rejects.toThrow('top_absent');
-    await expect(topSize(A, 100, 4)).rejects.toThrow('rang_invalide');
+    await expect(topSize(A, 100, 0)).rejects.toThrow('rang_invalide');
+    await expect(topSize(A, 100, 6)).rejects.toThrow('rang_invalide');
+  });
+
+  it('top 2 et top 4 (version 7) : le top grandit sans rien perdre', async () => {
+    await topSize(C, 150, 2);
+    expect(await claim(C, 150, 1501)).toBe(1);
+    expect(await claim(C, 150, 1502)).toBe(2);
+    await expect(claim(C, 150, 1503)).rejects.toThrow('top_plein');
+    await topSize(C, 150, 4);
+    expect(await claim(C, 150, 1503)).toBe(3);
+    await expect(claim(C, 150, 1504, 5)).rejects.toThrow('rang_invalide');
+    expect(await claim(C, 150, 1504)).toBe(4);
   });
 
   it('top 3 : trois places, attribuées dans l’ordre, puis complet', async () => {
@@ -304,7 +316,7 @@ describe('jeux vidéo et Pokémon', () => {
   const catchPk = (sub: string, game: number, species: number, rank: number | null = null) =>
     rpc<number>(sub, 'claim_character', [PK + game, `Pokémon jeu ${game}`, ART, pk(game, species), `Pokémon ${species}`, ART, rank]);
 
-  it('jeux vidéo : top 1, 3 ou 5 comme les anime, images IGDB ; un perso d’anime ne va pas dans un jeu', async () => {
+  it('jeux vidéo : top de 1 à 5 comme les anime, images IGDB ; un perso d’anime ne va pas dans un jeu', async () => {
     await rpc(A, 'set_top_size', [JEU + 7346, 'Zelda', IGDB, 3]);
     expect(await rpc(A, 'claim_character', [JEU + 7346, 'Zelda', IGDB, JEU + 1, 'Link', IGDB, null])).toBe(1);
     await expect(rpc(B, 'set_top_size', [JEU + 7346, 'Zelda', IGDB, 6])).rejects.toThrow('rang_invalide');
@@ -335,78 +347,93 @@ describe('jeux vidéo et Pokémon', () => {
     }
   });
 
-  it('Pokémon : une équipe de 6, puis une place pour un légendaire et une pour un fabuleux', async () => {
-    await expect(rpc(A, 'set_top_size', [PK + 1, 'Rouge et Bleu', ART, 3])).rejects.toThrow('rang_invalide');
-    await team(A, 1);
-    for (const [i, s] of [1, 4, 7, 25, 133, 143].entries()) expect(await catchPk(A, 1, s)).toBe(i + 1);
-    await expect(catchPk(A, 1, 6)).rejects.toThrow('top_plein');
-    expect(await catchPk(A, 1, 150)).toBe(7); // Mewtwo, légendaire
-    expect(await catchPk(A, 1, 151)).toBe(8); // Mew, fabuleux
-    await expect(catchPk(A, 1, 144)).rejects.toThrow('top_plein'); // un seul légendaire
+  it('Pokémon : une équipe de 6, légendaires et fabuleux compris, autant qu’on veut', async () => {
+    await expect(rpc(A, 'set_top_size', [PK + 7, 'Rouge Feu', ART, 3])).rejects.toThrow('rang_invalide');
+    await team(A, 7);
+    // Bulbizarre, Salamèche, Mewtwo (légendaire), Mew (fabuleux), Artikodin (légendaire), Pikachu.
+    for (const [i, s] of [1, 4, 150, 151, 144, 25].entries()) expect(await catchPk(A, 7, s)).toBe(i + 1);
+    await expect(catchPk(A, 7, 145)).rejects.toThrow('top_plein');
+  });
+
+  it('les anciens jeux sont retirés : ni nouvelle équipe, ni nouveau Pokémon', async () => {
+    await expect(team(B, 1)).rejects.toThrow('jeu_retire'); // Rouge et Bleu
+    await expect(team(B, 19)).rejects.toThrow('jeu_retire'); // Let's Go
+    await expect(catchPk(B, 1, 25)).rejects.toThrow('jeu_retire');
   });
 
   it('un Pokémon est pris une fois par jeu, mais reste libre dans les autres jeux', async () => {
-    await team(B, 1);
-    await expect(catchPk(B, 1, 25)).rejects.toThrow('deja_pris');
-    await team(B, 3);
-    expect(await catchPk(B, 3, 25)).toBe(1);
+    await team(B, 7);
+    await expect(catchPk(B, 7, 25)).rejects.toThrow('deja_pris');
+    await team(B, 10);
+    expect(await catchPk(B, 10, 25)).toBe(1);
   });
 
-  it('places vérifiées : légendaire hors place 7, Pokémon d’un autre jeu', async () => {
-    await expect(catchPk(B, 3, 249, 1)).rejects.toThrow('place_pokemon'); // Lugia dans l'équipe
-    await expect(catchPk(B, 3, 152, 7)).rejects.toThrow('place_pokemon'); // Germignon en place légendaire
-    await expect(rpc(B, 'claim_character', [PK + 3, 'Or et Argent', ART, pk(1, 26), 'Raichu', ART, null])).rejects.toThrow('donnees_invalides');
+  it('places vérifiées : de 1 à 6 seulement, Pokémon du même jeu', async () => {
+    await expect(catchPk(B, 10, 249, 7)).rejects.toThrow('place_pokemon'); // plus de place « légendaire »
+    await expect(catchPk(B, 10, 251, 8)).rejects.toThrow('place_pokemon'); // ni « fabuleux »
+    expect(await catchPk(B, 10, 249, 3)).toBe(3); // Lugia, en place 3
+    await expect(rpc(B, 'claim_character', [PK + 10, 'HeartGold', ART, pk(7, 26), 'Raichu', ART, null])).rejects.toThrow('donnees_invalides');
   });
 
-  it('dans l’équipe, on échange les places ; un légendaire reste en place 7', async () => {
-    await rpc(A, 'move_character', [pk(1, 25), 1]);
-    const ranks = Object.fromEntries((await owners()).filter((o) => o.character_id >= pk(1, 0) && o.character_id < pk(2, 0)).map((o) => [o.character_id - pk(1, 0), o.rank]));
-    expect(ranks).toMatchObject({ 25: 1, 1: 4, 150: 7, 151: 8 });
-    await expect(rpc(A, 'move_character', [pk(1, 150), 2])).rejects.toThrow('rang_invalide');
+  it('dans l’équipe, on échange les places, légendaires compris', async () => {
+    await rpc(A, 'move_character', [pk(7, 25), 1]);
+    const ranks = Object.fromEntries((await owners()).filter((o) => o.character_id >= pk(7, 0) && o.character_id < pk(8, 0) && o.owner_id === A).map((o) => [o.character_id - pk(7, 0), o.rank]));
+    expect(ranks).toEqual({ 25: 1, 4: 2, 150: 3, 151: 4, 144: 5, 1: 6 });
+    await expect(rpc(A, 'move_character', [pk(7, 150), 7])).rejects.toThrow('rang_invalide');
   });
 
   it('duel Pokémon : le gagnant reçoit le Pokémon dans le même jeu (son équipe créée au besoin)', async () => {
-    await team(C, 4);
-    expect(await catchPk(C, 4, 245)).toBe(7); // Suicune
-    const d = await rpc<string>(C, 'create_duel', [A, pk(4, 245), pk(1, 151)]);
+    await team(C, 10);
+    expect(await catchPk(C, 10, 245)).toBe(1); // Suicune
+    const d = await rpc<string>(C, 'create_duel', [A, pk(10, 245), pk(7, 151)]);
     await rpc(A, 'respond_duel', [d, true]);
     await rpc(C, 'report_duel', [d, C]);
     await rpc(A, 'confirm_duel', [d, true]);
-    const mew = (await owners()).find((o) => o.character_id === pk(1, 151));
-    expect(mew).toMatchObject({ owner_id: C, rank: 8, acquired_via: 'duel' });
-    const { rows } = await as(C, (tx) => tx.query<{ size: number }>(`select size from public.anime_tops where user_id = $1 and anime_id = $2`, [C, PK + 1]));
+    const mew = (await owners()).find((o) => o.character_id === pk(7, 151));
+    expect(mew).toMatchObject({ owner_id: C, rank: 1, acquired_via: 'duel' });
+    const { rows } = await as(C, (tx) => tx.query<{ size: number }>(`select size from public.anime_tops where user_id = $1 and anime_id = $2`, [C, PK + 7]));
     expect(rows).toEqual([{ size: 6 }]);
+  });
+
+  it('un Pokémon d’un jeu retiré ne se met plus en jeu, mais se relâche', async () => {
+    // Une équipe d'avant (version 5) dans Rouge et Bleu.
+    await db.pg.query(`insert into public.anime_tops (user_id, anime_id, anime_title, anime_image, size) values ($1, $2, 'Rouge et Bleu', $3, 6)`, [B, PK + 1, ART]);
+    await db.pg.query(`insert into public.claims (character_id, character_name, character_image, owner_id, anime_id, anime_title, anime_image, rank) values ($1, 'Pikachu', $2, $3, $4, 'Rouge et Bleu', $2, 1)`, [pk(1, 25), ART, B, PK + 1]);
+    await expect(rpc(A, 'create_duel', [B, pk(7, 4), pk(1, 25)])).rejects.toThrow('jeu_retire');
+    await expect(catchPk(B, 1, 26)).rejects.toThrow('jeu_retire');
+    await rpc(B, 'release_character', [pk(1, 25)]);
+    expect((await owners()).find((o) => o.character_id === pk(1, 25))).toBeUndefined();
   });
 
   it('on ne mise pas un Pokémon contre un personnage d’un autre sujet', async () => {
     await topSize(B, 500, 1);
     await claim(B, 500, 5001);
-    await expect(rpc(A, 'create_duel', [B, pk(1, 25), 5001])).rejects.toThrow('univers_different');
+    await expect(rpc(A, 'create_duel', [B, pk(7, 25), 5001])).rejects.toThrow('univers_different');
   });
 
   it('Top 10 de tous les temps : un par sujet, sans mélange', async () => {
-    await rpc(A, 'set_top_characters', [[pk(1, 25), pk(1, 1)], 'pokemon']);
+    await rpc(A, 'set_top_characters', [[pk(7, 25), pk(7, 1)], 'pokemon']);
     await rpc(A, 'set_top_characters', [[JEU + 1], 'jeux']);
-    await rpc(A, 'set_top_characters', [[pk(1, 4)], 'pokemon']);
+    await rpc(A, 'set_top_characters', [[pk(7, 4)], 'pokemon']);
     const { rows } = await as(B, (tx) => tx.query<{ universe: string; character_id: number }>(`select universe, character_id from public.top_characters where user_id = $1 order by universe, rank`, [A]));
     expect(rows).toEqual([
       { universe: 'jeux', character_id: JEU + 1 },
-      { universe: 'pokemon', character_id: pk(1, 4) },
+      { universe: 'pokemon', character_id: pk(7, 4) },
     ]);
-    await expect(rpc(A, 'set_top_characters', [[pk(1, 25), JEU + 1], 'pokemon'])).rejects.toThrow('donnees_invalides');
+    await expect(rpc(A, 'set_top_characters', [[pk(7, 25), JEU + 1], 'pokemon'])).rejects.toThrow('donnees_invalides');
   });
 
   it('listes Top 10 : jeux, jeux Pokémon ; une liste d’anime refuse un jeu ; ma liste accepte les jeux', async () => {
     await rpc(A, 'set_ranking', ['jeux', JSON.stringify([{ id: JEU + 7346, type: 'JEU', title: 'Zelda', image: IGDB }])]);
-    await rpc(A, 'set_ranking', ['pokemon', JSON.stringify([{ id: PK + 1, type: 'POKEJEU', title: 'Pokémon Rouge et Bleu', image: ART }])]);
+    await rpc(A, 'set_ranking', ['pokemon', JSON.stringify([{ id: PK + 7, type: 'POKEJEU', title: 'Pokémon Rouge Feu et Vert Feuille', image: ART }])]);
     await expect(rpc(A, 'set_ranking', ['anime', JSON.stringify([{ id: JEU + 7346, type: 'JEU', title: 'Zelda', image: IGDB }])])).rejects.toThrow('type_invalide');
     await expect(rpc(A, 'set_ranking', ['all', JSON.stringify([{ id: JEU + 7346, type: 'JEU', title: 'Zelda', image: IGDB }])])).rejects.toThrow('type_invalide');
-    await as(A, (tx) => tx.query(`insert into public.library (media_id, media_type, title, image, status) values ($1, 'JEU', 'Zelda', $2, 'termine'), ($3, 'POKEJEU', 'Pokémon Rouge et Bleu', $4, 'en_cours')`, [JEU + 7346, IGDB, PK + 1, ART]));
+    await as(A, (tx) => tx.query(`insert into public.library (media_id, media_type, title, image, status) values ($1, 'JEU', 'Zelda', $2, 'termine'), ($3, 'POKEJEU', 'Pokémon Rouge Feu et Vert Feuille', $4, 'en_cours')`, [JEU + 7346, IGDB, PK + 7, ART]));
   });
 
   it('images : AniList, IGDB et PokéAPI seulement, sans détour', async () => {
-    await expect(rpc(C, 'set_top_size', [PK + 5, 'x', 'https://raw.githubusercontent.com/PokeAPI/sprites/../../pirate/depot/x.png', 6])).rejects.toThrow('donnees_invalides');
-    await expect(rpc(C, 'set_top_size', [PK + 5, 'x', 'https://raw.githubusercontent.com/pirate/depot/x.png', 6])).rejects.toThrow('donnees_invalides');
+    await expect(rpc(C, 'set_top_size', [PK + 15, 'x', 'https://raw.githubusercontent.com/PokeAPI/sprites/../../pirate/depot/x.png', 6])).rejects.toThrow('donnees_invalides');
+    await expect(rpc(C, 'set_top_size', [PK + 15, 'x', 'https://raw.githubusercontent.com/pirate/depot/x.png', 6])).rejects.toThrow('donnees_invalides');
     await expect(rpc(C, 'set_top_size', [JEU + 5, 'x', 'https://images.igdb.com.pirate.example/x.jpg', 1])).rejects.toThrow('donnees_invalides');
   });
 });

@@ -5,14 +5,20 @@
 import type { Claim, Duel, DuelStatus, LibraryStatus, MediaType, RankingKey, TopSize } from '../types';
 import { GENRE_IDS, genreLabel } from './genres';
 
-export const TOP_SIZES: readonly TopSize[] = [1, 3, 5];
+export const TOP_SIZES: readonly TopSize[] = [1, 2, 3, 4, 5];
+/** Plus grand top d'un anime ou d'un jeu (5 personnages). */
+export const MAX_TOP_SIZE = 5;
 export const RANKING_SIZE = 10;
 /**
  * Version attendue de supabase/schema.sql (`public.schema_version()`) : 2 = sujets jeux vidéo et
- * Pokémon, images de Wikipédia ; 3 = administrateur, réglages de la famille. À augmenter avec celle
- * du script.
+ * Pokémon, images de Wikipédia ; 3 = administrateur, réglages de la famille ; 6 = équipe Pokémon de
+ * 6 sans places spéciales, jeux Pokémon retirés, comptes et suppressions par l'administrateur ;
+ * 7 = tops de 1 à 5 personnages (avant : 1, 3 ou 5).
+ * À augmenter avec celle du script.
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
+/** Longueur minimale d'un mot de passe (profil, comptes créés par l'administrateur). */
+export const MIN_PASSWORD = 10;
 /** Images acceptées : AniList, IGDB, Wikipédia, PokéAPI (aussi vérifié par la base : `valid_image`). */
 export const IMAGE_PREFIXES: readonly string[] = [
   'https://s4.anilist.co/',
@@ -31,7 +37,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   non_connecte: 'Vous n’êtes plus connecté : reconnectez-vous.',
   deja_pris: 'Ce personnage est déjà choisi par quelqu’un. Pour l’avoir, il faut le gagner en duel !',
   deja_a_vous: 'Ce personnage est déjà à vous.',
-  top_absent: 'Choisissez d’abord la taille de votre top (1, 3 ou 5).',
+  top_absent: 'Choisissez d’abord la taille de votre top (de 1 à 5).',
   top_plein: 'Votre top est complet : retirez d’abord un personnage.',
   rang_invalide: 'Place invalide dans le top.',
   rang_occupe: 'Cette place est déjà prise dans votre top : libérez-la d’abord.',
@@ -50,7 +56,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   donnees_invalides: 'Données invalides.',
   profil_invalide: 'Réglage refusé : image ou cadrage invalide.',
   nom_invalide: 'Le pseudo doit faire entre 1 et 30 caractères.',
-  place_pokemon: 'Place réservée : l’équipe compte 6 Pokémon ni légendaires ni fabuleux, plus une place pour un légendaire et une pour un fabuleux.',
+  place_pokemon: 'Place invalide : l’équipe compte 6 places, de 1 à 6.',
+  jeu_retire: 'Ce jeu Pokémon n’est plus proposé : choisissez-en un autre.',
   univers_different: 'On ne mise que des personnages du même sujet (anime contre anime, jeu contre jeu, Pokémon contre Pokémon).',
   jeux_a_installer: 'Les jeux vidéo ne sont pas encore activés : suivez l’étape « Jeux vidéo » du guide (docs/HEBERGEMENT.md).',
   jeux_injoignable: 'Le relais des jeux vidéo ne répond pas : vérifiez votre connexion, ou qu’il est bien installé (guide, étape « Jeux vidéo »).',
@@ -59,6 +66,18 @@ export const ERROR_MESSAGES: Record<string, string> = {
   jeux_indisponibles: 'Les jeux vidéo demandent le mode connecté (Supabase) : ils ne sont pas disponibles en démo.',
   reserve_admin: 'Réservé à l’administrateur de la famille.',
   membre_introuvable: 'Ce membre n’existe pas.',
+  email_invalide: 'Adresse e-mail invalide.',
+  email_pris: 'Cette adresse e-mail a déjà un compte.',
+  mdp_trop_court: `Le mot de passe doit faire au moins ${MIN_PASSWORD} caractères.`,
+  mdp_faible: 'Mot de passe trop faible : mélangez lettres, chiffres et symboles.',
+  compte_introuvable: 'Ce compte n’existe plus : rechargez la page.',
+  compte_soi_meme: 'Vous ne pouvez pas supprimer votre propre compte.',
+  compte_admin: 'Ce membre est administrateur : retirez-lui d’abord ce rôle (en SQL, voir le guide).',
+  comptes_a_installer: 'La gestion des comptes n’est pas encore installée : suivez l’étape « Comptes » du guide (docs/HEBERGEMENT.md).',
+  comptes_cle: 'La fonction « comptes » ne trouve pas la clé secrète de Supabase : voir l’étape « Comptes » du guide.',
+  comptes_refuse: 'Supabase refuse l’appel avant la fonction « comptes » : désactivez « Verify JWT » dans ses réglages (guide, étape « Comptes »).',
+  comptes_indisponible: 'Le service des comptes de Supabase répond mal : réessayez dans un moment.',
+  comptes_injoignable: 'La fonction « comptes » ne répond pas : vérifiez votre connexion, puis réessayez.',
   base_a_mettre_a_jour: 'La base en ligne doit être mise à jour : relancez supabase/schema.sql dans Supabase (SQL Editor, bouton Run).',
 };
 
@@ -220,4 +239,10 @@ export function memberColor(id: string): string {
 export function validName(name: string): boolean {
   const n = name.trim();
   return n.length >= 1 && n.length <= 30;
+}
+
+/** Adresse e-mail plausible (même vérification que la fonction « comptes »). */
+export function validEmail(email: string): boolean {
+  const e = email.trim();
+  return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 }

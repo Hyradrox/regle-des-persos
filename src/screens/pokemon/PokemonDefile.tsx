@@ -1,7 +1,7 @@
 /**
  * Défilé, sujet Pokémon : les jeux passent un par un, du plus ancien au plus récent. Pour chacun,
- * on compose son équipe (6 Pokémon, un légendaire, un fabuleux), puis « Jeu suivant ». Les jeux où
- * l'on a déjà une équipe, ou qu'on a passés, ne reviennent pas.
+ * on compose son équipe de 6 (légendaires et fabuleux compris), puis « Jeu suivant ». Les jeux où
+ * l'on a déjà une équipe ou des Pokémon (gagnés en duel), ou qu'on a passés, ne reviennent pas.
  */
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -18,14 +18,18 @@ import { TeamBuilder } from './TeamBuilder';
 export function PokemonDefile() {
   const { backend, me } = useSession();
   const data = useData(loadPokemon, [], { live: false });
-  // Lu une fois : composer son équipe crée le top du jeu, sans faire passer au jeu suivant.
-  const tops = useData(async () => new Set((await backend.topsOf(me.id)).map((t) => t.animeId)), [backend, me.id], { live: false });
+  // Lu une fois : composer son équipe crée le top du jeu, sans faire passer au jeu suivant. Un jeu
+  // où l'on a une équipe ou des Pokémon (même gagnés en duel) est fait.
+  const tops = useData(async () => {
+    const [list, claims] = await Promise.all([backend.topsOf(me.id), backend.claimsOf(me.id)]);
+    return new Set([...list.map((t) => t.animeId), ...claims.map((c) => c.animeId)]);
+  }, [backend, me.id], { live: false });
   const [skipped, setSkipped] = useState<number[]>(() => readJson<number[]>(`passes:pokemon:${me.id}`, []));
   const [done, setDone] = useState<number[]>([]);
   const announce = useRef<HTMLParagraphElement>(null);
 
   const header = (
-    <PageHeader title="Défilé" subtitle="Jeu après jeu, composez votre équipe : 6 Pokémon, un légendaire et un fabuleux.">
+    <PageHeader title="Défilé" subtitle="Jeu après jeu, composez votre équipe de 6 Pokémon, légendaires compris.">
       {skipped.length ? (
         <button
           type="button"

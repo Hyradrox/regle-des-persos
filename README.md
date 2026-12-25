@@ -3,21 +3,22 @@
 Application web pour la famille, sur téléphone et ordinateur, en **trois sujets** au choix (un bouton sur l'accueil et dans le menu change toute l'application) :
 
 - **Anime & manga** (AniList) : tout ce qui suit ;
-- **Jeux vidéo** (Wikidata et Wikipédia, ou IGDB) : les personnages de chaque jeu se réservent comme ceux d'un anime (top 1, 3 ou 5, un seul propriétaire par personnage), avec défilé, tournoi, Top 10 jeux et liste des jeux joués ;
-- **Pokémon** (PokéAPI) : dans chaque jeu Pokémon (Rouge et Bleu… Écarlate et Violet, Légendes Z-A), chacun compose son **équipe de 6**, plus **un légendaire** et **un fabuleux** ; un Pokémon n'a qu'un dresseur par jeu. Défilé jeu après jeu, Top 10 Pokémon (tournoi), Top 10 jeux Pokémon, liste des jeux faits.
+- **Jeux vidéo** (Wikidata et Wikipédia, ou IGDB) : les personnages de chaque jeu se réservent comme ceux d'un anime (top de 1 à 5 personnages, un seul propriétaire par personnage), avec défilé, tournoi, Top 10 jeux et liste des jeux joués ;
+- **Pokémon** (PokéAPI) : une **équipe de 6 par jeu**, légendaires et fabuleux compris (autant qu'on veut, tant que l'équipe compte 6 Pokémon) ; un Pokémon n'a qu'un dresseur par jeu. Jeux proposés : Rouge Feu et Vert Feuille, Or HeartGold et Argent SoulSilver, Noir et Blanc, Noir 2 et Blanc 2, X et Y, Rubis Oméga et Saphir Alpha, Soleil et Lune, Ultra-Soleil et Ultra-Lune, et tous les jeux Switch (Épée et Bouclier, Diamant Étincelant et Perle Scintillante, Écarlate et Violet), sauf Let's Go, avec les Légendes (Arceus, Z-A). Défilé jeu après jeu, Top 10 Pokémon (tournoi), Top 10 jeux Pokémon, liste des jeux faits.
 
 Les profils se lisent par sujet. Les duels se jouent dans un sujet (un Pokémon contre un Pokémon, un personnage de jeu contre un personnage de jeu).
 
 En détail :
 
-- **Top personnages par anime** : chacun choisit son top 1, 3 ou 5 des personnages d'un anime. **Un personnage n'appartient qu'à une seule personne** : une fois choisi, personne d'autre ne peut le prendre.
+- **Top personnages par anime** : chacun choisit son top des personnages d'un anime, de 1 à 5. **Un personnage n'appartient qu'à une seule personne** : une fois choisi, personne d'autre ne peut le prendre.
 - **Anime complet** : les saisons, films et suites d'un même anime sont réunis (L'Attaque des Titans = 6 saisons), avec **tous** leurs personnages fusionnés, sans doublon, du plus important au moins connu. La page d'une saison 2 renvoie à l'anime complet.
 - **Manga inclus** : les personnages du manga d'origine (ou du light novel) s'ajoutent à ceux de l'anime, pour choisir aussi ceux qu'on ne voit que dans les scans. La page d'un manga renvoie à son anime.
-- **JoJo, partie par partie** : exception pour JoJo's Bizarre Adventure. Chaque partie (1 et 2, 3 Stardust Crusaders, 4, 5, 6 Stone Ocean, 7 Steel Ball Run) est un anime complet à elle seule, avec son top ; dans les profils, tous les personnages JoJo sont réunis dans une seule carte, rangés par partie.
-- **Défilé** : les anime complets passent un par un, des plus populaires aux moins populaires (un genre au choix), sans fin tant qu'AniList en a ; on touche ses personnages préférés dans l'ordre, et dès que le top est complet il est enregistré et l'anime suivant arrive tout seul.
+- **Manga ouverts** : trois manga ont leur propre top, sur la page du manga : **Gantz** (l'anime n'en adapte que le début ; ses personnages sont réunis avec ceux du manga, et la page de l'anime renvoie au manga), **JoJolion** (JoJo partie 8) et **The JOJOLands** (partie 9), sans anime. Liste dans `src/domain/manga.ts`.
+- **JoJo, partie par partie** : exception pour JoJo's Bizarre Adventure. Chaque partie (1 et 2, 3 Stardust Crusaders, 4, 5, 6 Stone Ocean, 7 Steel Ball Run, puis 8 JoJolion et 9 The JOJOLands en manga) est une œuvre complète à elle seule, avec son top ; dans les profils, tous les personnages JoJo sont réunis dans une seule carte, rangés par partie.
+- **Défilé** : les anime complets passent un par un, des plus populaires aux moins populaires (un genre au choix), sans fin tant qu'AniList en a ; on touche ses personnages préférés dans l'ordre (le premier est n°1, le suivant n°2…, jusqu'à 5 ; toucher un choisi l'enlève), puis **Valider** : le top a la taille de la sélection (deux personnages : top 2) et l'anime suivant arrive. Aucune taille à choisir avant. Sur la page d'une œuvre aussi, **Prendre** suffit : le top commence à 1 et grandit à chaque prise, jusqu'à 5. Un anime où l'on a déjà un top ou des personnages (sur lui, l'une de ses saisons ou son manga) ne repasse pas.
 - **Tournoi** : vos personnages s'affrontent deux par deux, vous choisissez votre préféré à chaque fois ; le tableau désigne votre **Top 10 personnages de tous les temps**, visible par la famille. On peut annuler un choix, s'arrêter et reprendre.
 - **Ordre des anime** : partout (Explorer, Défilé), les plus populaires d'abord. Seul le membre à qui l'administrateur l'accorde peut choisir un autre ordre (tendances, mieux notés).
-- **Administration** (réservée à l'administrateur de la famille) : droit de choisir l'ordre, annulation des duels bloqués, source des jeux vidéo (Wikidata ou IGDB, avec un test), sauvegarde de toutes les données en un fichier.
+- **Administration** (réservée à l'administrateur de la famille) : **comptes de la famille** (créer un compte avec son pseudo, changer un pseudo, une adresse e-mail ou un mot de passe, supprimer un compte), droit de choisir l'ordre, annulation des duels bloqués, source des jeux vidéo (Wikidata ou IGDB, avec un test), sauvegarde de toutes les données en un fichier, **suppression de données** (le top d'une œuvre d'un membre ou de toute la famille, tout un sujet, les équipes des anciens jeux Pokémon).
 - **Tops 10** : anime, manga, tout confondu, et un top 10 par genre.
 - **Ma liste** : tout ce qu'on a vu ou lu (et ce qu'on veut voir), avec statut, note et avancement.
 - **Duels** : on mise un de ses personnages contre celui d'un autre membre. La roue tire un jeu au hasard (Smash Bros., FIFA / EA FC, jeu de combat anime type Dragon Ball FighterZ, Mario Kart, Wii Sports). On joue pour de vrai, l'un déclare le gagnant, l'autre confirme, et **le gagnant prend le personnage du perdant**.
@@ -66,7 +67,7 @@ supabase/schema.sql   tables, règles du jeu (fonctions), sécurité RLS
 src/anilist/          client AniList (GraphQL, cache, file d'attente) et conversion des données
 src/jeux/             jeux vidéo : Wikidata et Wikipédia (par défaut) ou IGDB (relais supabase/functions/jeux)
 src/pokemon/          données PokéAPI (espèces, jeux, Pokédex) ; scripts/pokeapi.mjs les régénère
-supabase/functions/   relais IGDB (fonction Supabase « jeux »)
+supabase/functions/   relais IGDB (fonction « jeux ») et comptes de la famille (fonction « comptes »)
 src/backend/          Backend (interface), SupabaseBackend, DemoBackend, session
 src/domain/           règles partagées, roue des jeux, genres
 src/screens/          un fichier par écran

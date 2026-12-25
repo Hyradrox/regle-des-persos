@@ -3,6 +3,7 @@
  * les anime et manga ; pour les jeux vidéo et Pokémon, rangés par plages (src/domain/universe.ts).
  */
 import type { AvatarFrame, Banner, MenuImages, ThemeLevel } from './domain/profile';
+import type { Universe } from './domain/universe';
 
 /** ANIME, MANGA (AniList), JEU (IGDB), POKEJEU (jeu Pokémon, PokéAPI). */
 export type MediaType = 'ANIME' | 'MANGA' | 'JEU' | 'POKEJEU';
@@ -99,8 +100,8 @@ export interface Claim {
   acquiredAt: string;
 }
 
-/** 1, 3 ou 5 (anime, jeux) ; 6 : équipe Pokémon (plus un légendaire et un fabuleux). */
-export type TopSize = 1 | 3 | 5 | 6;
+/** 1 à 5 (anime, jeux) ; 6 : équipe Pokémon (légendaires compris). */
+export type TopSize = 1 | 2 | 3 | 4 | 5 | 6;
 
 /** Top 10 personnages de tous les temps (résultat du tournoi). */
 export interface TopCharacter {
@@ -151,6 +152,36 @@ export interface FamilySettings {
 
 /** Résultat du test du relais IGDB (page Administration). */
 export type JeuxDiagnostic = { ok: true; games: number } | { ok: false; code: 'absente' | 'secrets' | 'refus_supabase' | 'session' | 'twitch' | 'igdb' | 'injoignable' | 'demo' };
+
+/** Compte de connexion d'un membre (page Administration, fonction « comptes »). */
+export interface Account {
+  id: string;
+  email: string;
+  createdAt: string | null;
+  lastSignInAt: string | null;
+}
+
+/**
+ * Données à supprimer (page Administration). userId absent : toute la famille.
+ * - oeuvre : le top d'une œuvre (workId) et ses personnages ;
+ * - sujet : tout un sujet (tops, personnages, Top 10, listes, vu / lu / joué ; pour toute la
+ *   famille, aussi l'historique des duels) ;
+ * - jeux_retires : les équipes des jeux Pokémon qui ne sont plus proposés.
+ */
+export type DeleteRequest =
+  | { scope: 'oeuvre'; universe: Universe; workId: number; userId?: string }
+  | { scope: 'sujet'; universe: Universe; userId?: string }
+  | { scope: 'jeux_retires'; universe: 'pokemon'; userId?: string };
+
+/** Nombre de lignes supprimées, par sorte de données. */
+export interface DeleteResult {
+  tops: number;
+  personnages: number;
+  top10: number;
+  classements: number;
+  liste: number;
+  duels: number;
+}
 
 /** Sauvegarde de toutes les données de la famille (fichier JSON). */
 export interface FamilyBackup {

@@ -71,15 +71,23 @@ describe('mise à jour depuis la version d’avant les sujets', () => {
     await expect(db.as(B, (tx) => tx.query(`update public.profiles set avatar_url = 'https://pistage.example/x.png' where id = $1`, [B]))).rejects.toThrow(/check constraint/);
   });
 
+  it('tops de 1 à 5 : l’ancienne version n’acceptait que 1, 3 ou 5', async () => {
+    await db.rpc(B, 'set_top_size', [700, 'Anime 700', IMG, 2]);
+    await db.rpc(B, 'set_top_size', [701, 'Anime 701', IMG, 4]);
+    const { rows } = await db.pg.query<{ size: number }>('select size from public.anime_tops where user_id = $1 and anime_id in (700, 701) order by anime_id', [B]);
+    expect(rows.map((r) => r.size)).toEqual([2, 4]);
+    await expect(db.rpc(B, 'set_top_size', [702, 'Anime 702', IMG, 6])).rejects.toThrow('rang_invalide');
+  });
+
   it('jeux vidéo : top 3 avec une image de Wikipédia', async () => {
     await db.rpc(A, 'set_top_size', [WD + 17185964, 'Zelda BotW', WIKI, 3]);
     expect(await db.rpc(A, 'claim_character', [WD + 17185964, 'Zelda BotW', WIKI, WD + 12000001, 'Link', WIKI, null])).toBe(1);
   });
 
-  it('Pokémon : équipe de 6, puis légendaire', async () => {
-    await db.rpc(B, 'set_top_size', [PK + 1, 'Pokémon Rouge et Bleu', ART, 6]);
-    expect(await db.rpc(B, 'claim_character', [PK + 1, 'Pokémon Rouge et Bleu', ART, PK + 10_000 + 25, 'Pikachu', ART, null])).toBe(1);
-    expect(await db.rpc(B, 'claim_character', [PK + 1, 'Pokémon Rouge et Bleu', ART, PK + 10_000 + 150, 'Mewtwo', ART, null])).toBe(7);
+  it('Pokémon : équipe de 6, légendaires compris', async () => {
+    await db.rpc(B, 'set_top_size', [PK + 7, 'Pokémon Rouge Feu et Vert Feuille', ART, 6]);
+    expect(await db.rpc(B, 'claim_character', [PK + 7, 'Pokémon Rouge Feu et Vert Feuille', ART, PK + 70_000 + 25, 'Pikachu', ART, null])).toBe(1);
+    expect(await db.rpc(B, 'claim_character', [PK + 7, 'Pokémon Rouge Feu et Vert Feuille', ART, PK + 70_000 + 150, 'Mewtwo', ART, null])).toBe(2);
   });
 
   it('Top 10 de tous les temps par sujet', async () => {

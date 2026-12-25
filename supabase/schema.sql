@@ -10,7 +10,7 @@
 --   - chacun ne MODIFIE que ses propres données ;
 --   - les règles du jeu sont appliquées ICI, par des fonctions, et pas seulement par le site :
 --       * un personnage n'appartient qu'à une seule personne (clé primaire sur character_id) ;
---       * top 1, 3 ou 5 par anime ;
+--       * top de 1 à 5 personnages par anime ;
 --       * un personnage mis en jeu dans un duel est bloqué jusqu'à la fin du duel ;
 --       * le jeu du duel est tiré au sort par la base (impossible de relancer la roue) ;
 --       * le gagnant déclaré doit être confirmé par l'autre joueur, puis le personnage du perdant
@@ -38,16 +38,20 @@ alter table public.profiles add column if not exists can_sort boolean not null d
 -- (docs/HEBERGEMENT.md) : personne ne peut se nommer lui-même depuis l'application.
 alter table public.profiles add column if not exists is_admin boolean not null default false;
 
--- Un profil pour chaque compte créé (pseudo provisoire : début de l'adresse e-mail).
+-- Un profil pour chaque compte créé : le pseudo choisi par l'administrateur (page Administration,
+-- fonction « comptes »), sinon un pseudo provisoire (début de l'adresse e-mail).
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  chosen text := btrim(coalesce(new.raw_user_meta_data ->> 'display_name', ''));
 begin
   insert into public.profiles (id, display_name)
-  values (new.id, left(coalesce(nullif(split_part(new.email, '@', 1), ''), 'Membre'), 30))
+  values (new.id, case when char_length(chosen) between 1 and 30 then chosen
+                       else left(coalesce(nullif(split_part(new.email, '@', 1), ''), 'Membre'), 30) end)
   on conflict (id) do nothing;
   return new;
 end;
@@ -93,22 +97,17 @@ set search_path = ''
 as $$ select case when p_id >= 2000000000 then 'pokemon' when p_id >= 1000000000 then 'jeux' else 'anime' end $$;
 
 -- POKEMON:DEBUT (généré par scripts/pokeapi.mjs, ne pas modifier à la main)
-create or replace function public.pokemon_kind(p_species integer)
-returns text
+create or replace function public.pokemon_game_allowed(p_game integer)
+returns boolean
 language sql
 immutable
 set search_path = ''
-as $$
-  select case
-    when p_species = any (array[151, 251, 385, 386, 489, 490, 491, 492, 493, 494, 647, 648, 649, 719, 720, 721, 801, 802, 807, 808, 809, 893, 1025]) then 'fabuleux'
-    when p_species = any (array[144, 145, 146, 150, 243, 244, 245, 249, 250, 377, 378, 379, 380, 381, 382, 383, 384, 480, 481, 482, 483, 484, 485, 486, 487, 488, 638, 639, 640, 641, 642, 643, 644, 645, 646, 716, 717, 718, 772, 773, 785, 786, 787, 788, 789, 790, 791, 792, 800, 888, 889, 890, 891, 892, 894, 895, 896, 897, 898, 905, 1001, 1002, 1003, 1004, 1007, 1008, 1014, 1015, 1016, 1017, 1024]) then 'legendaire'
-    else 'normal'
-  end
-$$;
+as $$ select p_game = any (array[7, 10, 11, 14, 15, 16, 17, 18, 20, 23, 24, 25, 30]) $$;
+drop function if exists public.pokemon_kind(integer);
 -- POKEMON:FIN
 
--- Places : anime et jeux, de 1 à la taille du top ; Pokémon, équipe de 6 (ni légendaire ni
--- fabuleux), place 7 pour un légendaire, place 8 pour un fabuleux. Null : réserve.
+-- Places : anime et jeux, de 1 à la taille du top ; Pokémon, une équipe de 6, légendaires et
+-- fabuleux compris (autant qu'on veut). Null : réserve.
 create or replace function public.rank_allowed(p_character integer, p_rank integer, p_size integer)
 returns boolean
 language sql
@@ -118,8 +117,6 @@ as $$
   select case
     when p_rank is null then true
     when p_character < 2000000000 then p_rank between 1 and coalesce(p_size, 0)
-    when public.pokemon_kind((p_character - 2000000000) % 10000) = 'legendaire' then p_rank = 7
-    when public.pokemon_kind((p_character - 2000000000) % 10000) = 'fabuleux' then p_rank = 8
     else p_rank between 1 and 6
   end
 $$;
@@ -181,7 +178,7 @@ create table if not exists public.anime_tops (
   anime_id integer not null check (anime_id > 0),
   anime_title text not null check (char_length(anime_title) between 1 and 300),
   anime_image text not null check (public.valid_image(anime_image)),
-  size smallint not null check (size in (1, 3, 5)),
+  size smallint not null check (size between 1 and 5),
   updated_at timestamptz not null default now(),
   primary key (user_id, anime_id)
 );
@@ -300,12 +297,41 @@ insert into public.settings (id) values (true) on conflict (id) do nothing;
 -- ---------------------------------------------------------------------------------------
 alter table public.anime_tops drop constraint if exists anime_tops_size_check;
 alter table public.anime_tops add constraint anime_tops_size_check
-  check ((anime_id < 2000000000 and size in (1, 3, 5)) or (anime_id >= 2000000000 and size = 6));
+  check ((anime_id < 2000000000 and size between 1 and 5) or (anime_id >= 2000000000 and size = 6));
 alter table public.claims drop constraint if exists claims_rank_check;
-alter table public.claims add constraint claims_rank_check
-  check (rank between 1 and 5 or (character_id >= 2000000000 and rank between 1 and 8));
--- Un personnage et son œuvre sont du même sujet ; un Pokémon est réservé dans son jeu, à une place permise.
 alter table public.claims drop constraint if exists claims_univers;
+-- Version 6 : l'équipe Pokémon n'a plus de place 7 (légendaire) ni 8 (fabuleux) ; légendaires et
+-- fabuleux entrent dans l'équipe de 6. Un Pokémon de ces anciennes places prend la première place
+-- libre de l'équipe ; s'il n'y en a plus : gagné en duel, il passe en réserve ; choisi, il est rendu
+-- (comme quand on réduit un top). Rien à faire sur une base qui n'a jamais eu ces places.
+do $$
+declare
+  c record;
+  r integer;
+begin
+  for c in
+    select character_id, owner_id, anime_id, acquired_via from public.claims
+    where character_id >= 2000000000 and rank > 6
+    order by owner_id, anime_id, rank
+  loop
+    select min(g) into r from generate_series(1, 6) g
+    where not exists (select 1 from public.claims x where x.owner_id = c.owner_id and x.anime_id = c.anime_id and x.rank = g);
+    if r is not null then
+      update public.claims set rank = r where character_id = c.character_id;
+    elsif c.acquired_via = 'duel' then
+      update public.claims set rank = null where character_id = c.character_id;
+    else
+      -- Rendu : un duel en cours qui le mettait en jeu est annulé (personne ne gagne rien).
+      update public.duels set status = 'annule', updated_at = now()
+      where status in ('propose', 'en_cours', 'a_confirmer') and c.character_id in (challenger_character_id, opponent_character_id);
+      delete from public.claims where character_id = c.character_id;
+    end if;
+  end loop;
+end;
+$$;
+alter table public.claims add constraint claims_rank_check
+  check (rank between 1 and 5 or (character_id >= 2000000000 and rank between 1 and 6));
+-- Un personnage et son œuvre sont du même sujet ; un Pokémon est réservé dans son jeu, à une place permise.
 alter table public.claims add constraint claims_univers check (
   public.universe_of(character_id) = public.universe_of(anime_id)
   and (character_id < 2000000000 or ((character_id - 2000000000) / 10000 = anime_id - 2000000000 and public.rank_allowed(character_id, rank, 6)))
@@ -376,12 +402,12 @@ stable
 security definer
 set search_path = ''
 as $$
-  select min(g) from generate_series(1, case when p_character >= 2000000000 then 8 else coalesce(p_size, 0) end) g
+  select min(g) from generate_series(1, case when p_character >= 2000000000 then 6 else coalesce(p_size, 0) end) g
   where public.rank_allowed(p_character, g, p_size)
     and not exists (select 1 from public.claims c where c.owner_id = p_owner and c.anime_id = p_anime and c.rank = g)
 $$;
 
--- Choisir la taille de son top pour un anime (1, 3 ou 5) ou un jeu ; Pokémon : toujours 6. En réduisant : les personnages en trop
+-- Choisir la taille de son top pour un anime ou un jeu (de 1 à 5, version 7 ; avant : 1, 3 ou 5) ; Pokémon : toujours 6. En réduisant : les personnages en trop
 -- sont libérés, sauf ceux gagnés en duel, qui passent en réserve.
 create or replace function public.set_top_size(p_anime_id integer, p_anime_title text, p_anime_image text, p_size integer)
 returns void
@@ -392,8 +418,12 @@ as $$
 declare
   u uuid := public.require_user();
 begin
-  if p_size is null or (p_anime_id >= 2000000000 and p_size <> 6) or (p_anime_id < 2000000000 and p_size not in (1, 3, 5)) then
+  if p_size is null or (p_anime_id >= 2000000000 and p_size <> 6) or (p_anime_id < 2000000000 and p_size not between 1 and 5) then
     raise exception 'rang_invalide';
+  end if;
+  -- Pokémon : seulement dans les jeux proposés (les anciens jeux ont été retirés).
+  if p_anime_id >= 2000000000 and not public.pokemon_game_allowed(p_anime_id - 2000000000) then
+    raise exception 'jeu_retire';
   end if;
   perform 1 from public.claims c where c.owner_id = u and c.anime_id = p_anime_id for update;
   if exists (select 1 from public.claims c where c.owner_id = u and c.anime_id = p_anime_id and c.rank > p_size and public.character_locked(c.character_id)) then
@@ -432,6 +462,9 @@ begin
   if public.universe_of(p_character_id) <> public.universe_of(p_anime_id)
      or (p_character_id >= 2000000000 and (p_character_id - 2000000000) / 10000 <> p_anime_id - 2000000000) then
     raise exception 'donnees_invalides';
+  end if;
+  if p_anime_id >= 2000000000 and not public.pokemon_game_allowed(p_anime_id - 2000000000) then
+    raise exception 'jeu_retire';
   end if;
   select t.size into top_size from public.anime_tops t where t.user_id = u and t.anime_id = p_anime_id;
   if top_size is null then
@@ -598,6 +631,11 @@ begin
   -- On mise des personnages du même sujet (anime contre anime, Pokémon contre Pokémon…).
   if public.universe_of(p_my_character) <> public.universe_of(p_their_character) then
     raise exception 'univers_different';
+  end if;
+  -- Un Pokémon d'un jeu retiré ne se mise plus.
+  if exists (select 1 from unnest(array[p_my_character, p_their_character]) x
+             where x >= 2000000000 and not public.pokemon_game_allowed((x - 2000000000) / 10000)) then
+    raise exception 'jeu_retire';
   end if;
   perform 1 from public.claims c where c.character_id in (p_my_character, p_their_character) order by c.character_id for update;
   select * into mine from public.claims where character_id = p_my_character;
@@ -878,6 +916,150 @@ begin
 end;
 $$;
 
+-- Vérifie que la personne qui appelle est administrateur et renvoie son identifiant. Sert à la
+-- fonction « comptes » (supabase/functions/comptes), qui gère les comptes de la famille.
+create or replace function public.admin_check()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$ select public.require_admin() $$;
+
+-- Changer le pseudo d'un membre.
+create or replace function public.admin_set_display_name(p_user uuid, p_name text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public.require_admin();
+  if p_user is null then
+    raise exception 'donnees_invalides';
+  end if;
+  if p_name is null or char_length(btrim(p_name)) not between 1 and 30 then
+    raise exception 'nom_invalide';
+  end if;
+  update public.profiles set display_name = btrim(p_name) where id = p_user;
+  if not found then
+    raise exception 'membre_introuvable';
+  end if;
+end;
+$$;
+
+-- Supprimer des données. p_user null : toute la famille ; sinon un membre.
+--   'oeuvre'       : le top d'un anime, d'un manga ou d'un jeu (p_work) et ses personnages ;
+--   'sujet'        : tout un sujet (p_universe) : tops, personnages, Top 10 personnages, listes Top 10,
+--                    liste vu / lu / joué ; pour toute la famille, aussi l'historique de ses duels ;
+--   'jeux_retires' : les équipes des jeux Pokémon qui ne sont plus proposés.
+-- Les personnages supprimés quittent les Top 10 de tous les temps (les suivants remontent) ; un duel
+-- en cours qui les mettait en jeu est annulé (personne ne gagne rien). Renvoie le nombre de lignes
+-- supprimées par sorte de données.
+create or replace function public.admin_delete_data(p_scope text, p_universe text, p_work integer default null, p_user uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  ids integer[];
+  k record;
+  kept jsonb;
+  n_tops integer := 0;
+  n_claims integer := 0;
+  n_top10 integer := 0;
+  n_rankings integer := 0;
+  n_library integer := 0;
+  n_duels integer := 0;
+begin
+  perform public.require_admin();
+  if p_scope is null or p_scope not in ('oeuvre', 'sujet', 'jeux_retires')
+     or p_universe is null or p_universe not in ('anime', 'jeux', 'pokemon')
+     or (p_scope = 'oeuvre' and (p_work is null or p_work <= 0 or public.universe_of(p_work) <> p_universe))
+     or (p_scope <> 'oeuvre' and p_work is not null)
+     or (p_scope = 'jeux_retires' and p_universe <> 'pokemon') then
+    raise exception 'donnees_invalides';
+  end if;
+  if p_user is not null and not exists (select 1 from public.profiles p where p.id = p_user) then
+    raise exception 'membre_introuvable';
+  end if;
+
+  -- Personnages supprimés.
+  select coalesce(array_agg(c.character_id), '{}') into ids
+  from public.claims c
+  where (p_user is null or c.owner_id = p_user)
+    and case p_scope
+          when 'oeuvre' then c.anime_id = p_work
+          when 'sujet' then public.universe_of(c.anime_id) = p_universe
+          else c.anime_id >= 2000000000 and not public.pokemon_game_allowed(c.anime_id - 2000000000)
+        end;
+
+  -- Duels : toute la famille et tout un sujet, l'historique part aussi ; sinon, ceux en cours qui
+  -- mettent en jeu un personnage supprimé sont annulés.
+  if p_scope = 'sujet' and p_user is null then
+    delete from public.duels d where public.universe_of(d.challenger_character_id) = p_universe;
+  else
+    update public.duels d set status = 'annule', updated_at = now()
+    where d.status in ('propose', 'en_cours', 'a_confirmer')
+      and (d.challenger_character_id = any (ids) or d.opponent_character_id = any (ids));
+  end if;
+  get diagnostics n_duels = row_count;
+
+  delete from public.claims c where c.character_id = any (ids);
+  get diagnostics n_claims = row_count;
+
+  delete from public.anime_tops t
+  where (p_user is null or t.user_id = p_user)
+    and case p_scope
+          when 'oeuvre' then t.anime_id = p_work
+          when 'sujet' then public.universe_of(t.anime_id) = p_universe
+          else t.anime_id >= 2000000000 and not public.pokemon_game_allowed(t.anime_id - 2000000000)
+        end;
+  get diagnostics n_tops = row_count;
+
+  -- Top 10 de tous les temps : les personnages supprimés en sortent, les suivants remontent.
+  for k in
+    select t.user_id, t.universe, array_agg(t.character_id) as gone
+    from public.top_characters t
+    where (p_user is null or t.user_id = p_user)
+      and case p_scope
+            when 'sujet' then t.universe = p_universe
+            when 'oeuvre' then t.character_id = any (ids)
+              or (p_work >= 2000000000 and t.character_id >= 2000000000 and (t.character_id - 2000000000) / 10000 = p_work - 2000000000)
+            else t.character_id >= 2000000000 and not public.pokemon_game_allowed((t.character_id - 2000000000) / 10000)
+          end
+    group by t.user_id, t.universe
+  loop
+    select coalesce(jsonb_agg(to_jsonb(t) order by t.rank), '[]'::jsonb) into kept
+    from public.top_characters t
+    where t.user_id = k.user_id and t.universe = k.universe and t.character_id <> all (k.gone);
+    delete from public.top_characters t where t.user_id = k.user_id and t.universe = k.universe;
+    insert into public.top_characters (user_id, rank, character_id, character_name, character_image, anime_title, saved_at)
+    select k.user_id, e.ord, (e.v ->> 'character_id')::integer, e.v ->> 'character_name', e.v ->> 'character_image', e.v ->> 'anime_title', (e.v ->> 'saved_at')::timestamptz
+    from jsonb_array_elements(kept) with ordinality as e(v, ord);
+    n_top10 := n_top10 + cardinality(k.gone);
+  end loop;
+
+  -- Tout un sujet : ses listes Top 10 et sa liste vu / lu / joué.
+  if p_scope = 'sujet' then
+    delete from public.rankings r
+    where (p_user is null or r.user_id = p_user)
+      and case p_universe
+            when 'anime' then r.list_key in ('anime', 'manga', 'all') or r.list_key like 'genre:%'
+            else r.list_key = p_universe
+          end;
+    get diagnostics n_rankings = row_count;
+    delete from public.library l
+    where (p_user is null or l.user_id = p_user)
+      and l.media_type = any (case p_universe when 'anime' then array['ANIME', 'MANGA'] when 'jeux' then array['JEU'] else array['POKEJEU'] end);
+    get diagnostics n_library = row_count;
+  end if;
+
+  return jsonb_build_object('tops', n_tops, 'personnages', n_claims, 'top10', n_top10, 'classements', n_rankings, 'liste', n_library, 'duels', n_duels);
+end;
+$$;
+
 -- =====================================================================================
 -- Droits et sécurité au niveau des lignes (RLS)
 -- =====================================================================================
@@ -942,7 +1124,10 @@ begin
     'public.set_top_characters(integer[], text)',
     'public.admin_set_can_sort(uuid, boolean)',
     'public.admin_cancel_duel(uuid)',
-    'public.set_games_source(text)'
+    'public.set_games_source(text)',
+    'public.admin_check()',
+    'public.admin_set_display_name(uuid, text)',
+    'public.admin_delete_data(text, text, integer, uuid)'
   ] loop
     execute format('revoke execute on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);
@@ -960,6 +1145,6 @@ returns integer
 language sql
 immutable
 set search_path = ''
-as $$ select 5 $$;
+as $$ select 7 $$;
 revoke execute on function public.schema_version() from public, anon;
 grant execute on function public.schema_version() to authenticated;

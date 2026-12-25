@@ -10,6 +10,7 @@
  * Fonctions pures, testées dans tests/universe.test.ts.
  */
 import type { MediaType } from '../types';
+import { isOpenManga } from './manga';
 
 export type Universe = 'anime' | 'jeux' | 'pokemon';
 
@@ -85,10 +86,10 @@ export function decodePokemonClaim(id: number): { game: number; species: number 
   return { game: Math.floor(n / SPECIES_SPAN), species: n % SPECIES_SPAN };
 }
 
-/** Type d'œuvre d'un identifiant d'œuvre (un anime par défaut : un manga n'a pas de top). */
+/** Type d'œuvre d'un identifiant d'œuvre (un anime par défaut : seuls les manga ouverts ont un top). */
 export function workType(id: number): MediaType {
   const u = universeOf(id);
-  return u === 'pokemon' ? 'POKEJEU' : u === 'jeux' ? 'JEU' : 'ANIME';
+  return u === 'pokemon' ? 'POKEJEU' : u === 'jeux' ? 'JEU' : isOpenManga(id) ? 'MANGA' : 'ANIME';
 }
 
 /** Adresse de la page d'une œuvre. */

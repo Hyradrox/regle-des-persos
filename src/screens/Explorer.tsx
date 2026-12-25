@@ -158,7 +158,7 @@ export default function Explorer() {
   if (universe === 'pokemon') {
     return (
       <>
-        <PageHeader title="Explorer" subtitle="Les jeux Pokémon : choisissez-en un pour y composer votre équipe (6 Pokémon, un légendaire, un fabuleux)." />
+        <PageHeader title="Explorer" subtitle="Les jeux Pokémon : choisissez-en un pour y composer votre équipe de 6 Pokémon (légendaires compris)." />
         <PokemonGames />
       </>
     );

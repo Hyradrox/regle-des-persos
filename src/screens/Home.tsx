@@ -30,7 +30,7 @@ const TEXTS = {
     done: ['jeu fini', 'jeux finis'],
   },
   pokemon: {
-    sub: 'Dans chaque jeu Pokémon, composez votre équipe de 6, plus un légendaire et un fabuleux, avant les autres.',
+    sub: 'Dans chaque jeu Pokémon, composez votre équipe de 6 (légendaires compris), avant les autres.',
     search: 'Chercher un jeu Pokémon (ex. Rouge, Écarlate…)',
     defile: 'Jeu après jeu : composez vos équipes',
     tournoi: 'Votre Top 10 Pokémon de tous les temps',
@@ -205,11 +205,11 @@ export default function Home() {
           <ol className="steps">
             {universe === 'pokemon' ? (
               <li>
-                Choisissez un <Link to="/explorer">jeu Pokémon</Link> (ou lancez le <Link to="/defile">défilé</Link>) et composez votre équipe : 6 Pokémon, un légendaire et un fabuleux. Dans ce jeu, personne d’autre ne peut les prendre.
+                Choisissez un <Link to="/explorer">jeu Pokémon</Link> (ou lancez le <Link to="/defile">défilé</Link>) et composez votre équipe de 6 Pokémon, légendaires et fabuleux compris. Dans ce jeu, personne d’autre ne peut les prendre.
               </li>
             ) : (
               <li>
-                Lancez le <Link to="/defile">défilé</Link> (ou <Link to="/explorer">cherchez {universe === 'jeux' ? 'un jeu' : 'un anime'}</Link>) et choisissez votre top 1, 3 ou 5 : ces personnages deviennent à vous, personne d’autre ne peut les prendre.
+                Lancez le <Link to="/defile">défilé</Link> (ou <Link to="/explorer">cherchez {universe === 'jeux' ? 'un jeu' : 'un anime'}</Link>) et touchez vos personnages préférés dans l’ordre, de 1 à 5 : ils deviennent à vous, personne d’autre ne peut les prendre.
               </li>
             )}
             <li>

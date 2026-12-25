@@ -1,25 +1,38 @@
 import { expect, test } from '@playwright/test';
 import { expectAccessible, open, start, switchTo } from './helpers';
 
-test('défilé : top complet enregistré tout seul, anime suivant, passer, saisons suivantes cachées', async ({ page }) => {
+test('défilé : on touche ses préférés dans l’ordre (n°1, n°2…), on valide, l’anime suivant arrive ; passer ; saisons suivantes cachées', async ({ page }) => {
   await start(page, 'Alex');
   await open(page, '/defile');
   const stage = page.locator('.stage');
   await expect(stage.getByRole('heading', { level: 2 })).toHaveText('Dragon Ball Z');
-  await expect(page.locator('#defile-3')).toBeChecked();
+  // Aucune taille à choisir avant.
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(stage.getByText('Touchez vos préférés dans l’ordre : de 1 à 5 persos.')).toBeVisible();
+  await expect(stage.getByRole('button', { name: 'Valider', exact: true })).toBeDisabled();
   await expectAccessible(page);
 
   await stage.getByRole('button', { name: /Gokuu Son/ }).click();
   await stage.getByRole('button', { name: /Vegeta/ }).click();
   await expect(stage.getByRole('button', { name: /Vegeta/ })).toHaveAttribute('aria-pressed', 'true');
   await stage.getByRole('button', { name: /Gohan Son/ }).click();
-  // Top 3 complet : enregistré automatiquement, puis l'anime suivant arrive.
-  await expect(page.getByText('Top 3 enregistré pour Dragon Ball Z (3 persos).')).toBeVisible();
+  await expect(stage.getByText('Top 3 · prochain : n°4')).toBeVisible();
+  // Une erreur : toucher Vegeta l'enlève, Gohan remonte n°2.
+  await stage.getByRole('button', { name: /Vegeta/ }).click();
+  await expect(stage.getByRole('button', { name: /Vegeta/ })).toHaveAttribute('aria-pressed', 'false');
+  await expect(stage.getByRole('button', { name: /Gohan Son/ }).locator('.pick-rank')).toHaveText('2');
+  await stage.getByRole('button', { name: /Piccolo/ }).click();
+  // Rien n'est enregistré avant « Valider » : le top a la taille de la sélection.
+  await stage.getByRole('button', { name: 'Valider le top 3' }).click();
+  await expect(page.getByText('Top 3 enregistré pour Dragon Ball Z.')).toBeVisible();
   await expect(stage.getByRole('heading', { level: 2 })).toHaveText('One Piece');
 
-  // Top 1 pour la suite : un seul choix suffit.
-  await page.locator('label[for="defile-1"]').click();
+  // « Tout enlever », puis un seul choix : top 1.
+  await stage.getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await stage.getByRole('button', { name: 'Effacer la sélection' }).click();
+  await expect(stage.getByRole('button', { name: /Luffy Monkey D\./ })).toHaveAttribute('aria-pressed', 'false');
   await stage.getByRole('button', { name: /Zoro Roronoa/ }).click();
+  await stage.getByRole('button', { name: 'Valider le top 1' }).click();
   await expect(stage.getByRole('heading', { level: 2 })).toHaveText("L'Attaque des Titans");
 
   // La saison 2 est sautée ; « Passer » mène à JoJo (et ses parties).
@@ -29,8 +42,9 @@ test('défilé : top complet enregistré tout seul, anime suivant, passer, saiso
   // Les tops sont bien enregistrés, dans l'ordre choisi.
   await open(page, '/tops');
   const dbz = page.locator('.anime-top', { hasText: 'Dragon Ball Z' });
-  await expect(dbz.locator('.char-row li')).toHaveText([/1\s*Gokuu Son/, /2\s*Vegeta/, /3\s*Gohan Son/]);
+  await expect(dbz.locator('.char-row li')).toHaveText([/1\s*Gokuu Son/, /2\s*Gohan Son/, /3\s*Piccolo/]);
   await expect(page.locator('.anime-top', { hasText: 'One Piece' })).toContainText('Zoro Roronoa');
+  await expect(page.locator('.anime-top', { hasText: 'One Piece' })).not.toContainText('Luffy');
 
   // Pour un autre membre, les personnages d'Alex sont marqués pris.
   await switchTo(page, 'Sam');
@@ -38,6 +52,29 @@ test('défilé : top complet enregistré tout seul, anime suivant, passer, saiso
   const goku = page.locator('.stage').getByRole('button', { name: /Gokuu Son/ });
   await expect(goku).toBeDisabled();
   await expect(goku).toContainText('À Alex');
+});
+
+test('défilé : un anime où j’ai déjà un top ou des personnages ne repasse pas', async ({ page }) => {
+  await start(page, 'Robin');
+  // Robin a déjà un top One Piece, choisi sur la page de l'anime.
+  await open(page, '/anime/21');
+  await page.locator('label[for="top-1"]').click();
+  await page.getByRole('button', { name: /^Prendre \(n°1\) Luffy/ }).click();
+  await expect(page.getByText(/Luffy Monkey D\. est à vous !/)).toBeVisible();
+  await open(page, '/defile');
+  const title = page.locator('.stage').getByRole('heading', { level: 2 });
+  await expect(title).toHaveText('Dragon Ball Z');
+  await page.getByRole('button', { name: 'Passer cet anime' }).click();
+  // One Piece est sauté : on arrive directement sur la suite.
+  await expect(title).toHaveText("L'Attaque des Titans");
+  await page.locator('.stage').getByRole('button', { name: /Eren Yeager/ }).click();
+  await page.locator('.stage').getByRole('button', { name: 'Valider le top 1' }).click();
+  await expect(title).toHaveText(/^JoJo’s Bizarre Adventure – Parties 1 et 2/);
+  // En revenant : Dragon Ball Z (passé), One Piece et L'Attaque des Titans (faits) ne repassent pas.
+  await open(page, '/tops');
+  await open(page, '/defile');
+  await expect(title).toHaveText(/^JoJo’s Bizarre Adventure – Parties 1 et 2/);
+  await expect(page.locator('.stage').getByRole('heading', { level: 2, name: 'One Piece' })).toHaveCount(0);
 });
 
 test('tournoi : duels jusqu’au Top, enregistré et visible par la famille', async ({ page }) => {
@@ -48,9 +85,10 @@ test('tournoi : duels jusqu’au Top, enregistré et visible par la famille', as
   // 4 personnages via le défilé : Top 3 Dragon Ball Z, puis Top 1 One Piece.
   await open(page, '/defile');
   for (const name of [/Gokuu Son/, /Vegeta/, /Piccolo/]) await page.locator('.stage').getByRole('button', { name }).click();
+  await page.locator('.stage').getByRole('button', { name: 'Valider le top 3' }).click();
   await expect(page.locator('.stage').getByRole('heading', { level: 2 })).toHaveText('One Piece');
-  await page.locator('label[for="defile-1"]').click();
   await page.locator('.stage').getByRole('button', { name: /Luffy Monkey D\./ }).click();
+  await page.locator('.stage').getByRole('button', { name: 'Valider le top 1' }).click();
   await expect(page.locator('.stage').getByRole('heading', { level: 2 })).toHaveText("L'Attaque des Titans");
 
   await open(page, '/tournoi');
@@ -126,9 +164,9 @@ test('défilé sans fin : une page déjà toute faite, la suivante se charge tou
   await start(page, 'Charlie');
   await open(page, '/defile');
   const title = page.locator('.stage').getByRole('heading', { level: 2 });
-  for (const name of ['Dragon Ball Z', 'One Piece', "L'Attaque des Titans", /Parties 1 et 2/, /Partie 3/, /Partie 4/]) {
+  for (const name of ['Dragon Ball Z', 'One Piece', "L'Attaque des Titans", /Parties 1 et 2/, /Partie 3/, /Partie 4/, /Partie 8/, /Partie 9/]) {
     await expect(title).toHaveText(name);
-    await page.getByRole('button', { name: 'Passer cet anime' }).click();
+    await page.getByRole('button', { name: /^Passer ce/ }).click();
   }
   await expect(title).toHaveText('Naruto');
   // En revenant, la première page est déjà toute passée : on arrive directement sur la suite.
@@ -143,7 +181,7 @@ test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous 
   await open(page, '/defile');
   const stage = page.locator('.stage');
   const title = stage.getByRole('heading', { level: 2 });
-  await page.locator('label[for="defile-1"]').click();
+  const valider = stage.getByRole('button', { name: 'Valider le top 1' });
   for (const name of ['Dragon Ball Z', 'One Piece', "L'Attaque des Titans"]) {
     await expect(title).toHaveText(name);
     await page.getByRole('button', { name: 'Passer cet anime' }).click();
@@ -154,6 +192,7 @@ test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous 
   await expect(stage.getByText('JoJo, partie par partie · 1 saison')).toBeVisible();
   await expect(stage.locator('.pick-tile', { hasText: 'Jotaro Kujo' })).toHaveCount(0);
   await stage.getByRole('button', { name: /Jonathan Joestar/ }).click();
+  await valider.click();
 
   await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 3 : Stardust Crusaders');
   await expect(stage.getByText('JoJo, partie par partie · 2 saisons réunies')).toBeVisible();
@@ -161,10 +200,19 @@ test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous 
   await expect(stage.locator('.pick-tile', { hasText: 'Iggy' })).toHaveCount(1);
   await expectAccessible(page);
   await stage.getByRole('button', { name: /Jotaro Kujo/ }).click();
+  await valider.click();
 
   await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 4 : Diamond is Unbreakable');
   await expect(stage.getByRole('button', { name: /Jotaro Kujo/ })).toContainText('Déjà à vous');
   await stage.getByRole('button', { name: /Josuke Higashikata/ }).click();
+  await valider.click();
+  // Parties 8 et 9 : seulement en manga (top sur le manga).
+  await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 8 : JoJolion');
+  await expect(stage.getByText('JoJo, partie par partie · manga')).toBeVisible();
+  await stage.getByRole('button', { name: /Yasuho Hirose/ }).click();
+  await valider.click();
+  await expect(title).toHaveText('JoJo’s Bizarre Adventure – Partie 9 : The JOJOLands');
+  await page.getByRole('button', { name: /^Passer ce/ }).click();
   // La page suivante d'AniList s'est chargée toute seule.
   await expect(title).toHaveText('Naruto');
   await page.getByRole('button', { name: 'Passer cet anime' }).click();
@@ -175,14 +223,15 @@ test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous 
   const card = page.locator('.jojo-top');
   await expect(card).toHaveCount(1);
   await expect(card.getByRole('heading', { level: 3 })).toHaveText('JoJo’s Bizarre Adventure');
-  await expect(card.locator('.jojo-part-title a')).toHaveText(['Parties 1 et 2 : Phantom Blood et Battle Tendency', 'Partie 3 : Stardust Crusaders', 'Partie 4 : Diamond is Unbreakable']);
+  await expect(card.locator('.jojo-part-title a')).toHaveText(['Parties 1 et 2 : Phantom Blood et Battle Tendency', 'Partie 3 : Stardust Crusaders', 'Partie 4 : Diamond is Unbreakable', 'Partie 8 : JoJolion']);
+  await expect(card.locator('.jojo-part-title a').last()).toHaveAttribute('href', '#/manga/55515');
   await expect(card.locator('.jojo-part').nth(1)).toContainText('Jotaro Kujo');
   await expectAccessible(page);
 
   // Pareil sur la page de Sam vue par un autre membre.
   await switchTo(page, 'Robin');
   await open(page, '/membre/demo-0002-sam');
-  await expect(page.locator('.jojo-top .jojo-part')).toHaveCount(3);
+  await expect(page.locator('.jojo-top .jojo-part')).toHaveCount(4);
 
   // Une saison renvoie à sa partie ; la page d'une partie montre les autres.
   await open(page, '/anime/20799');
@@ -192,7 +241,10 @@ test('JoJo : une partie après l’autre dans le défilé, toutes réunies sous 
   await expect(page.locator('.part-current')).toHaveText('Partie 3 : Stardust Crusaders');
   await expect(page.locator('.char-card', { hasText: 'Jotaro Kujo' })).toContainText('Pris par Sam');
   await expectAccessible(page);
-  await page.getByRole('navigation', { name: 'JoJo, partie par partie' }).getByRole('link', { name: 'Partie 4 : Diamond is Unbreakable' }).click();
+  const parts = page.getByRole('navigation', { name: 'JoJo, partie par partie' });
+  // Les parties 8 et 9 n'existent qu'en manga : elles mènent à la page du manga.
+  await expect(parts.getByRole('link', { name: /Partie 9 : The JOJOLands/ })).toHaveAttribute('href', '#/manga/138072');
+  await parts.getByRole('link', { name: 'Partie 4 : Diamond is Unbreakable' }).click();
   await expect(page.locator('main h1')).toHaveText("JoJo's Bizarre Adventure: Diamond is Unbreakable");
 });
 
